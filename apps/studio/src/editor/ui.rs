@@ -66,6 +66,8 @@ pub struct Ui {
     /// The trigger being edited in the dialog, if one is open.
     pub trigger_editor: Signal<Option<TriggerDraft>>,
     pub variables_dialog: Signal<bool>,
+    /// The course's and the slide's JavaScript.
+    pub scripts_dialog: Signal<bool>,
     /// Help > About SCORMCraft is open.
     pub about_dialog: Signal<bool>,
     /// Saving a slide and components to a theme.
@@ -138,6 +140,8 @@ pub struct Ui {
     pub pool_dialog: Signal<bool>,
     /// The dialog that adds questions from a spreadsheet.
     pub question_file: Signal<bool>,
+    /// Making a software simulation.
+    pub simulation: Signal<bool>,
     /// The canvas shows the slide as a phone held upright lays it out.
     pub phone_view: Signal<bool>,
     /// The Classic ribbon's open tab (see `ribbon/commands.rs`).
@@ -169,6 +173,7 @@ impl Ui {
             triggers_pane: Signal::new(docked),
             trigger_editor: Signal::new(None),
             variables_dialog: Signal::new(false),
+            scripts_dialog: Signal::new(false),
             about_dialog: Signal::new(false),
             save_theme: Signal::new(false),
             masters_dialog: Signal::new(false),
@@ -207,6 +212,7 @@ impl Ui {
             design_gallery: Signal::new(false),
             pool_dialog: Signal::new(false),
             question_file: Signal::new(false),
+            simulation: Signal::new(false),
             phone_view: Signal::new(false),
             ribbon_tab: Signal::new(TabId::Home),
             ribbon_collapsed: Signal::new(false),

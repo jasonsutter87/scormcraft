@@ -751,6 +751,10 @@ fn convert(body: &[u8]) -> Result<Converted, Resp> {
         }
         let text = std::str::from_utf8(body).map_err(|_| error(400, error_code::MALFORMED, tr("the file is neither a zip nor UTF-8 JSON")))?;
         let value: serde_json::Value = serde_json::from_str(text).map_err(|e| error(400, error_code::MALFORMED, trf!("not JSON: {reason}", reason = e)))?;
+        if scormcraft_templates::cards::is_lesson(&value) {
+            let course = scormcraft_templates::cards::course(value).map_err(|e| error(400, error_code::MALFORMED, e))?;
+            return Ok(Converted { course, notes: vec![], assets: vec![], tag: "", format: "cards".into() });
+        }
         let course = Course::from_value(value).map_err(|e| course_error(e, vec![]))?;
         return Ok(Converted { course, notes: vec![], assets: vec![], tag: "", format: "scormcraft".into() });
     }
@@ -953,7 +957,7 @@ fn file_stem(title: &str) -> String {
 
 async fn export(id: &str, req: &Req) -> Resp {
     let Some(version) = query(req, "format").and_then(scormcraft_export::Version::parse) else {
-        return invalid(vec![Issue { path: "/format".into(), message: "?format= must be scorm12, scorm2004, xapi, cmi5, imscc or web".into() }], vec![]);
+        return invalid(vec![Issue { path: "/format".into(), message: "?format= must be scorm12, scorm2004, xapi, cmi5, imscc, web or embed".into() }], vec![]);
     };
     let Ok(id) = Id::try_from(id.to_owned()) else { return not_found() };
     let Some((tenant, course)) = with_store(|s| s.courses.get(&id).map(|e| (s.tenant.id.clone(), e.latest().course.clone()))) else { return not_found() };

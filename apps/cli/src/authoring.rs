@@ -27,7 +27,7 @@ const MAX_CHECK_READ: u64 = 256 * 1024 * 1024;
 /// The most problems, and things that are right, it lists.
 const MAX_CHECK_LINES: usize = 50;
 /// Largest theme pack file read.
-const MAX_PACK_FILE: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_PACK_FILE: u64 = 64 * 1024 * 1024;
 
 pub(crate) fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({

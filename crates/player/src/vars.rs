@@ -4,21 +4,34 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use scormcraft_core::schema::{ComparisonOperator, Condition, LogicOperator, ScalarValue, SetOperator, Variable, VariableType};
+use scormcraft_core::limits::MAX_TEXT;
 use scormcraft_core::Id;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 /// Numbers are clamped so repeated multiplication can't reach infinity and
 /// break every later comparison.
 pub const NUMBER_LIMIT: f64 = 1e15;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Variables {
     values: BTreeMap<Id, ScalarValue>,
     #[serde(skip)]
     types: BTreeMap<Id, VariableType>,
-    /// Score variables: only the player changes them.
+    /// The score's and the learner's: only the player changes them.
     #[serde(skip)]
     managed: BTreeSet<Id>,
+}
+
+/// Saved without the values the player sets: it finds them again, and the
+/// learner's name stays out of what is stored.
+impl Serialize for Variables {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Saved<'a> {
+            values: BTreeMap<&'a Id, &'a ScalarValue>,
+        }
+        Saved { values: self.values.iter().filter(|(id, _)| !self.managed.contains(*id)).collect() }.serialize(s)
+    }
 }
 
 fn clamp(n: f64) -> f64 {
@@ -39,7 +52,7 @@ impl Variables {
         for d in defs {
             v.types.insert(d.id.clone(), d.kind);
             v.values.insert(d.id.clone(), d.default_value.clone());
-            if d.score().is_some() {
+            if d.is_managed() {
                 v.managed.insert(d.id.clone());
             }
         }
@@ -61,7 +74,7 @@ impl Variables {
     }
 
     /// Apply a trigger's set operation. Returns whether the value changed.
-    /// Operations that don't fit the variable's type, or on a score variable,
+    /// Operations that don't fit the variable's type, or on one the player sets,
     /// are ignored.
     pub fn apply(&mut self, id: &Id, op: SetOperator, operand: &ScalarValue) -> bool {
         if self.managed.contains(id) {
@@ -71,13 +84,15 @@ impl Variables {
         let next = match (op, current, operand) {
             (SetOperator::Set, _, v) if type_of(v) == *kind => match v {
                 ScalarValue::Number(n) => ScalarValue::Number(clamp(*n)),
+                // Longer ones would make a resume text that can't be read again.
+                ScalarValue::String(s) => ScalarValue::String(s.chars().take(MAX_TEXT).collect()),
                 other => other.clone(),
             },
             (SetOperator::Add, ScalarValue::Number(a), ScalarValue::Number(b)) => ScalarValue::Number(clamp(a + b)),
             (SetOperator::Subtract, ScalarValue::Number(a), ScalarValue::Number(b)) => ScalarValue::Number(clamp(a - b)),
             (SetOperator::Multiply, ScalarValue::Number(a), ScalarValue::Number(b)) => ScalarValue::Number(clamp(a * b)),
             (SetOperator::Add, ScalarValue::String(a), ScalarValue::String(b)) => {
-                ScalarValue::String(format!("{a}{b}").chars().take(scormcraft_core::limits::MAX_TEXT).collect())
+                ScalarValue::String(format!("{a}{b}").chars().take(MAX_TEXT).collect())
             }
             (SetOperator::Toggle, ScalarValue::Bool(b), _) => ScalarValue::Bool(!b),
             _ => return false,
@@ -94,10 +109,13 @@ impl Variables {
         self.apply(id, SetOperator::Set, &value)
     }
 
-    /// The player's own update of a score variable. Returns whether it changed.
-    pub(crate) fn set_managed(&mut self, id: &Id, n: f64) -> bool {
-        let next = ScalarValue::Number(clamp(n));
-        if !self.managed.contains(id) || self.values.get(id) == Some(&next) {
+    /// The player's own update of a managed variable. Returns whether it changed.
+    pub(crate) fn set_managed(&mut self, id: &Id, next: ScalarValue) -> bool {
+        let next = match next {
+            ScalarValue::Number(n) => ScalarValue::Number(clamp(n)),
+            other => other,
+        };
+        if !self.managed.contains(id) || self.types.get(id) != Some(&type_of(&next)) || self.values.get(id) == Some(&next) {
             return false;
         }
         self.values.insert(id.clone(), next);

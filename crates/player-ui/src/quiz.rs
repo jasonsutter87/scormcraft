@@ -5,7 +5,7 @@ use crate::i18n::{mark, tr};
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use scormcraft_core::schema::{AnswerChoice, DecorationPosition, DragItem, DropZone, MatchPair, Question, QuestionDecoration, QuestionKind, SequenceStep, Widget};
+use scormcraft_core::schema::{AnswerChoice, DecorationPosition, DragItem, DropZone, MatchPair, Question, QuestionDecoration, QuestionKind, SequenceStep, SkinAction, Widget};
 use scormcraft_core::Id;
 use scormcraft_player::{Answer, Input};
 use scormcraft_render::css::Assets as _;
@@ -39,7 +39,7 @@ pub fn QuizPanel(all: bool) -> Element {
                     img { class: "scormcraft-quiz-art", "data-at": art_place(d.position), style: art_style(&d), src: base.url(&d.src), alt: "", draggable: "false" }
                 }
                 for q in questions {
-                    div { key: "{q.base.id}-{epoch(&q)}", class: "scormcraft-asked", "data-question": "{q.base.id}", QuestionView { question: q.clone() } }
+                    div { key: "{q.base.id}-{epoch(&q)}", class: "scormcraft-asked", "data-question": "{q.base.id}", "inert": ctl.live.is_some_and(|l| l.closed(&q.base.id)).then_some("true"), QuestionView { question: q.clone() } }
                 }
             }
         }
@@ -94,7 +94,7 @@ fn PlacedQuestion(question: Question) -> Element {
     let prompt = ctl.text(&question.base.prompt);
     let waits = ctl.engine.read().feedback_layer().is_some();
     rsx! {
-        fieldset { class: "scormcraft-placed-question", "data-question": "{question.base.id}", "inert": waits.then_some("true"), style: "{accent}",
+        fieldset { class: "scormcraft-placed-question", "data-question": "{question.base.id}", "inert": (waits || ctl.live.is_some_and(|l| l.closed(&question.base.id))).then_some("true"), style: "{accent}",
             legend { class: "scormcraft-placed-prompt", "{prompt}" }
             for (c, b) in choices.iter().zip(place.choices.iter()) {
                 label {
@@ -167,7 +167,10 @@ fn QuestionView(question: Question) -> Element {
     };
     let submit_label = theme_submit_label(&ctl).unwrap_or_else(|| tr("Submit").into());
     // A Submit button elsewhere in the chrome takes this one's place.
-    let outside = shell.layout().regions().iter().any(|(_, r)| r.widgets.iter().any(|w| matches!(w, Widget::Submit { .. })));
+    let outside = match shell.skin() {
+        Some(skin) => skin.has(SkinAction::Submit),
+        None => shell.layout().regions().iter().any(|(_, r)| r.widgets.iter().any(|w| matches!(w, Widget::Submit { .. }))),
+    };
 
     let body = match &question.kind {
         QuestionKind::MultipleChoice { choices, allow_multiple } => {
@@ -177,11 +180,11 @@ fn QuestionView(question: Question) -> Element {
         QuestionKind::FillInBlank { accepted_answers, .. } => rsx! {
             TextInput { right: reveal.then(|| accepted_answers.first().map(|a| a.value.clone())).flatten(), on_answer }
         },
-        QuestionKind::Matching { pairs } => rsx! { MatchingInputs { pairs: pairs.clone(), reveal, on_answer } },
+        QuestionKind::Matching { pairs } => rsx! { MatchingInputs { id: qid.to_string(), pairs: pairs.clone(), reveal, on_answer } },
         QuestionKind::DragDrop { items, zones } => {
-            rsx! { PlacementInputs { items: items.clone(), zones: zones.clone(), reveal, on_answer } }
+            rsx! { PlacementInputs { id: qid.to_string(), items: items.clone(), zones: zones.clone(), reveal, on_answer } }
         }
-        QuestionKind::Sequence { steps } => rsx! { SequenceInputs { steps: steps.clone(), reveal, on_answer } },
+        QuestionKind::Sequence { steps } => rsx! { SequenceInputs { id: qid.to_string(), steps: steps.clone(), reveal, on_answer } },
     };
 
     let kind = question.kind.clone();
@@ -298,7 +301,7 @@ fn TextInput(right: Option<String>, on_answer: EventHandler<Answer>) -> Element 
 
 /// A matching question: each answer is a tile, each term a slot for one.
 #[component]
-fn MatchingInputs(pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
+fn MatchingInputs(id: String, pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
     let ctl = use_context::<Ctl>();
     let tiles: Vec<Tile> = shuffled(&pairs, |p| &p.id).into_iter().map(|p| Tile { key: p.id.to_string(), label: ctl.text(&p.matches) }).collect();
     let places: Vec<Place> = pairs
@@ -307,6 +310,7 @@ fn MatchingInputs(pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<A
         .collect();
     rsx! {
         Board {
+            id,
             tiles,
             places,
             single: true,
@@ -320,7 +324,7 @@ fn MatchingInputs(pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<A
 
 /// A sequence question: each step is a tile, each position a slot for one.
 #[component]
-fn SequenceInputs(steps: Vec<SequenceStep>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
+fn SequenceInputs(id: String, steps: Vec<SequenceStep>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
     let ctl = use_context::<Ctl>();
     let tiles: Vec<Tile> = shuffled(&steps, |s| &s.id).into_iter().map(|s| Tile { key: s.id.to_string(), label: ctl.text(&s.text) }).collect();
     let places: Vec<Place> = steps
@@ -331,6 +335,7 @@ fn SequenceInputs(steps: Vec<SequenceStep>, reveal: bool, on_answer: EventHandle
     rsx! {
         div { class: "scormcraft-sequence",
             Board {
+                id,
                 tiles,
                 places,
                 single: true,
@@ -363,7 +368,7 @@ fn shuffled<T>(parts: &[T], id: impl Fn(&T) -> &Id) -> Vec<&T> {
 /// A drag-and-drop question: each item is a tile, each zone takes any
 /// number of them.
 #[component]
-fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
+fn PlacementInputs(id: String, items: Vec<DragItem>, zones: Vec<DropZone>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
     let ctl = use_context::<Ctl>();
     let tiles: Vec<Tile> = items.iter().map(|i| Tile { key: i.id.to_string(), label: ctl.text(&i.label) }).collect();
     let belongs = |z: &DropZone| items.iter().filter(|i| i.zone == z.id).map(|i| ctl.text(&i.label)).collect::<Vec<_>>().join(", ");
@@ -373,6 +378,7 @@ fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, reveal: bool, on_
         .collect();
     rsx! {
         Board {
+            id,
             tiles,
             places,
             single: false,

@@ -11,6 +11,7 @@ use scormcraft_core::schema::{
 };
 use scormcraft_core::{Id, LocaleKey};
 use scormcraft_player::{Answer, Effect, Input, Player as Engine, Refusal};
+use scormcraft_render::components::panorama::PanoramaWords;
 use scormcraft_render::components::{BlockEvent, Captions, Env, Glossary, MorphFrom, ReducedMotion, Reflow, Stage, View};
 use scormcraft_core::schema::{GlossaryEntry, Question};
 use scormcraft_render::terms::TermIndex;
@@ -29,6 +30,7 @@ use crate::narration::{Narration, Want};
 use crate::panels::{available, Popup, SideContent, SidePanel};
 use crate::quiz::{unanswered, FeedbackDialog, QuizPanel};
 use crate::shell::{use_shell, Exit, Shell};
+use crate::skin::{key_name, press, SkinView};
 use crate::transition::{self, moves_going, Incoming, Leaving, Outgoing};
 
 pub const STYLES: &str = include_str!("player.css");
@@ -85,12 +87,16 @@ pub struct Ctl {
     pub locale: Signal<String>,
     /// How the learner wants subtitles to look.
     pub caption: Signal<CaptionPrefs>,
+    /// Whether a skin's filter changes how the slide looks.
+    pub(crate) screen_effect: Signal<bool>,
     /// Whether the learner's choices are kept for next time.
     remember: bool,
     /// Base URL that relative media paths resolve against.
     pub base: Signal<String>,
     /// The slide's voiceover audio.
     pub narration: Narration,
+    /// The course's JavaScript that waits to be run.
+    pub(crate) scripts: Signal<crate::script::Queue>,
     /// Where focus was when each open layer appeared.
     layer_focus: Signal<Vec<Option<crate::focus::Focusable>>>,
     /// The LMS the course runs in, if any.
@@ -99,10 +105,33 @@ pub struct Ctl {
     pub(crate) left: Signal<Option<Delivery>>,
     /// Whether the video guard's "Please wait" dialog is up.
     pub guard_open: Signal<bool>,
+    /// The live session the page is part of.
+    pub(crate) live: Option<crate::live::Live>,
 }
 
 impl Ctl {
-    pub fn send(mut self, input: Input) {
+    pub fn send(self, input: Input) {
+        if self.live.is_some_and(|live| live.share(self, &input)) {
+            return;
+        }
+        // In a live session, an answer to the class's question waits for the
+        // results. There is one question on the slide then.
+        let answer = match &input {
+            Input::Submit { id, answer } => Some((id, answer)),
+            Input::SubmitSet { answers } => answers.first().map(|(id, a)| (id, a)),
+            _ => None,
+        };
+        if let (Some(live), Some((id, answer))) = (self.live, answer) {
+            let question = self.engine.peek().slide_questions().into_iter().find(|q| &q.base.id == id).cloned();
+            if question.is_some_and(|q| live.hold(&q, answer)) {
+                return;
+            }
+        }
+        self.send_now(input);
+    }
+
+    /// [`Ctl::send`], with an answer that has waited long enough.
+    pub(crate) fn send_now(mut self, input: Input) {
         // Each answer with its question, found before a trigger leaves the slide.
         let submitted: Vec<(Question, Answer)> = {
             let answers: Vec<(&Id, &Answer)> = match &input {
@@ -115,6 +144,8 @@ impl Ctl {
             answers.into_iter().filter_map(|(id, a)| Some(((*questions.iter().find(|q| &q.base.id == id)?).clone(), a.clone()))).collect()
         };
         let whole = matches!(input, Input::SubmitSet { .. });
+        // Answered by a click on the slide: what follows is up to its triggers.
+        let by_click = matches!(input, Input::Click { .. });
         let effects = {
             let mut engine = self.engine.write();
             // The video guard's timers run on the wall clock.
@@ -147,11 +178,17 @@ impl Ctl {
                 }
             }
         }
+        if effects.iter().any(|e| matches!(e, Effect::VariableChanged { .. } | Effect::BlockState { .. } | Effect::SlideEntered { .. })) && self.scripts.peek().on {
+            self.scripts.write().changed();
+        }
         let changed = effects.iter().any(|e| matches!(e, Effect::SlideEntered { .. } | Effect::Status { .. } | Effect::Graded { .. }));
         for e in effects {
             // "When the answer is wrong, submit" would answer for ever. One
             // question may still send the others.
             if whole && matches!(e, Effect::SubmitAnswers) {
+                continue;
+            }
+            if by_click && matches!(e, Effect::Graded { .. }) {
                 continue;
             }
             self.apply(e);
@@ -179,6 +216,8 @@ impl Ctl {
             suspend_data: &suspend,
             session_ms: lms.session_ms(),
         };
+        let first = state.answers.values().filter(|a| a.grade.correct && a.attempts == 1).count();
+        lms.questions(state.answers.len(), first, state.retries);
         if end {
             lms.finish(&progress);
         } else {
@@ -220,6 +259,12 @@ impl Ctl {
     pub fn set_captions(self, on: bool) {
         self.send(Input::SetCaptions { on });
         self.keep(|p| p.subtitles = Some(on));
+    }
+
+    /// A skin's filter on or off.
+    pub(crate) fn set_screen_effect(mut self, on: bool) {
+        self.screen_effect.set(on);
+        self.keep(|p| p.screen_effect = Some(on));
     }
 
     /// How subtitles look.
@@ -302,11 +347,12 @@ impl Ctl {
     }
 
     /// Clear a question for another try.
-    pub fn try_again(mut self, id: &Id) {
-        self.drafts.write().remove(id);
-        self.checked.write().remove(id);
-        *self.retries.write().entry(id.clone()).or_default() += 1;
-        self.grades.write().remove(id);
+    pub fn try_again(self, id: &Id) {
+        // The whole team tries again.
+        if let Some(live) = self.live.filter(|l| l.in_team()) {
+            return live.again(self, id);
+        }
+        self.clear(id);
         // Its inputs start afresh, so what had focus is gone. After the
         // dialog or layer that asked has given focus back.
         let sel = ["input", "button", "select", "textarea"].map(|tag| format!("[data-question=\"{id}\"] {tag}")).join(", ");
@@ -314,6 +360,14 @@ impl Ctl {
             scormcraft_platform::sleep(50).await;
             focus::focus_selector(&sel);
         });
+    }
+
+    /// Forget what was entered for a question, and how it went.
+    pub(crate) fn clear(mut self, id: &Id) {
+        self.drafts.write().remove(id);
+        self.checked.write().remove(id);
+        *self.retries.write().entry(id.clone()).or_default() += 1;
+        self.grades.write().remove(id);
     }
 
     /// On to the next slide, when this one's work is done.
@@ -462,6 +516,16 @@ impl Ctl {
         s.resolve(&self.locale.read(), &fallback).unwrap_or_default().to_owned()
     }
 
+    /// A script went wrong. The author sees it in the preview; for a learner
+    /// it means nothing, and it goes to the browser's console.
+    pub(crate) fn script_problem(mut self, problem: &str) {
+        let problem: String = problem.chars().take(300).collect();
+        script_log(&problem);
+        if !self.remember {
+            self.toast.set(Some(Toast { text: trf!("JavaScript: {problem}", problem = problem), style: FeedbackStyle::Error }));
+        }
+    }
+
     fn apply(mut self, effect: Effect) {
         match effect {
             Effect::SlideEntered { .. } => {
@@ -473,6 +537,10 @@ impl Ctl {
                 self.checked.write().clear();
                 self.toast.set(None);
                 self.term.set(None);
+                if self.scripts.peek().on {
+                    let code = self.engine.peek().current_slide().base.script.clone();
+                    self.scripts.write().push("Slide", code.as_deref().unwrap_or_default());
+                }
                 // The new slide's media start at the learner's speed and volume.
                 let (volume, speed) = (if *self.muted.peek() { 0.0 } else { *self.volume.peek() }, *self.speed.peek());
                 spawn(async move {
@@ -497,7 +565,8 @@ impl Ctl {
             }
             Effect::PlayMedia { block_id } => media(&block_id, true),
             Effect::PauseMedia { block_id } => media(&block_id, false),
-            Effect::PlayAudio { src } => play_audio(&self.base.read(), &src),
+            Effect::PlayAudio { src } => play_audio(&self.base.read(), &src, 1.0),
+            Effect::OpenUrl { .. } | Effect::ExitCourse if self.live.is_some_and(|l| l.by_others()) => {}
             Effect::OpenUrl { url, new_tab } => open_url(&url, new_tab),
             Effect::Feedback { message, style } => {
                 let text = self.text(&message);
@@ -530,6 +599,8 @@ impl Ctl {
             Effect::ExitCourse => {
                 self.leave();
             }
+            Effect::RunJavaScript { code } => self.scripts.write().push("Trigger", &code),
+            Effect::ScriptProblem { message } => self.script_problem(&message),
             Effect::TriggerLimit { slide_id } => {
                 trigger_limit_log(&slide_id);
                 self.info(tr("Something on this slide kept repeating, so it was stopped."));
@@ -561,6 +632,7 @@ fn rejected_text(incomplete: bool) -> &'static str {
 fn refusal_text(reason: Refusal) -> Option<&'static str> {
     Some(match reason {
         Refusal::SlideIncomplete => tr("Finish this slide to continue."),
+        Refusal::Led => tr("Your trainer changes the slides."),
         Refusal::Locked => tr("Navigation is locked for now."),
         Refusal::NotVisited | Refusal::SceneLocked => tr("That part of the course isn't available yet."),
         Refusal::NoAttemptsLeft => tr("No attempts left for this question."),
@@ -572,12 +644,13 @@ fn refusal_text(reason: Refusal) -> Option<&'static str> {
 // `'unsafe-eval'` in a page's Content-Security-Policy, and the studio's
 // policy doesn't allow it.
 
-fn play_audio(base: &str, src: &scormcraft_core::MediaSrc) {
+pub(crate) fn play_audio(base: &str, src: &scormcraft_core::MediaSrc, volume: f64) {
     let url = BaseUrl(base.to_owned()).url(src);
     #[cfg(not(target_arch = "wasm32"))]
-    crate::native::play_audio(&url);
+    crate::native::play_audio(&url, volume);
     #[cfg(target_arch = "wasm32")]
     if let Ok(audio) = web_sys::HtmlAudioElement::new_with_src(&url) {
+        audio.set_volume(volume);
         // A refusal (autoplay policy) rejects the promise; nothing to do.
         let _ = audio.play();
     }
@@ -646,6 +719,13 @@ fn trigger_limit_log(slide_id: &scormcraft_core::Id) {
     eprintln!("scormcraft: trigger chain stopped after {} actions on slide {slide_id}", scormcraft_player::engine::MAX_CHAIN_ACTIONS);
     #[cfg(target_arch = "wasm32")]
     web_sys::console::warn_1(&format!("scormcraft: trigger chain stopped after {} actions on slide {slide_id}", scormcraft_player::engine::MAX_CHAIN_ACTIONS).into());
+}
+
+fn script_log(problem: &str) {
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("scormcraft: JavaScript: {problem}");
+    #[cfg(target_arch = "wasm32")]
+    web_sys::console::warn_1(&format!("scormcraft: JavaScript: {problem}").into());
 }
 
 fn tracing_status(completed: bool, passed: Option<bool>, score: Option<f64>) {
@@ -784,11 +864,16 @@ mod swipe_tests {
 
 /// Whether the learner's system asks for reduced motion.
 fn prefers_reduced_motion() -> bool {
+    asks_for("(prefers-reduced-motion: reduce)")
+}
+
+/// Whether the learner's system matches a media query.
+fn asks_for(#[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))] query: &str) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     return false;
     #[cfg(target_arch = "wasm32")]
     web_sys::window()
-        .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten())
+        .and_then(|w| w.match_media(query).ok().flatten())
         .is_some_and(|m| m.matches())
 }
 
@@ -800,7 +885,19 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
     let locale = use_signal(|| language);
     let base = use_signal(|| base);
     let narration = use_hook(Narration::new);
+    let live = use_hook(|| try_consume_context::<Option<crate::live::Live>>().flatten());
+    let scripts = use_signal(|| {
+        let engine = engine.peek();
+        let mut q = crate::script::Queue::new(scormcraft_player::script::has_scripts(engine.course()));
+        q.push("Course", engine.course().script.as_deref().unwrap_or_default());
+        // A resumed course is on its slide already, and doesn't say it opens.
+        if engine.state().started {
+            q.push("Slide", engine.current_slide().base.script.as_deref().unwrap_or_default());
+        }
+        q
+    });
     Ctl {
+        live,
         engine,
         view,
         toast: use_signal(|| None),
@@ -817,10 +914,12 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
         muted: use_signal(|| false),
         locale,
         caption: use_signal(|| liked.caption),
+        screen_effect: use_signal(|| liked.screen_effect.unwrap_or(true)),
         remember,
         base,
         narration,
         layer_focus: use_signal(Vec::new),
+        scripts,
         lms: use_signal(|| session),
         left: use_signal(|| None),
         guard_open: use_signal(|| false),
@@ -850,6 +949,7 @@ struct Carried {
     volume: f64,
     muted: bool,
     caption: CaptionPrefs,
+    screen_effect: bool,
 }
 
 impl Languages {
@@ -869,6 +969,7 @@ impl Languages {
             volume: *ctl.volume.peek(),
             muted: *ctl.muted.peek(),
             caption: *ctl.caption.peek(),
+            screen_effect: *ctl.screen_effect.peek(),
         }));
         self.live.set(None);
         self.now.set(to);
@@ -896,11 +997,14 @@ pub fn Player(
     /// The server keeps the learner's place, from [`crate::hosted_start`].
     /// Wins over both.
     #[props(default)] hosted: Option<crate::HostedStart>,
+    /// A live session this page is part of.
+    #[props(default)] live: Option<crate::LiveStart>,
     #[props(default)] showing: Option<Signal<Option<Id>>>,
     /// Keep the learner's volume, speed and subtitle choices on this device.
     /// Off in an author's preview, which shows the course as designed.
     #[props(default)] remember: bool,
 ) -> Element {
+    crate::live::use_session(live);
     let all = use_signal(|| course.languages());
     let asked = use_hook(|| {
         let offered: Vec<String> = all.peek().iter().map(|l| l.to_string()).collect();
@@ -916,13 +1020,13 @@ pub fn Player(
         liked.or(asked).and_then(|l| all.peek().iter().find(|a| a.as_str() == l).cloned()).unwrap_or_else(|| course.metadata.language.clone())
     });
     let carried = use_signal(|| None::<Carried>);
-    let live = use_signal(|| None::<Ctl>);
-    use_context_provider(|| Languages { all, now, carried, live });
+    let on_page = use_signal(|| None::<Ctl>);
+    use_context_provider(|| Languages { all, now, carried, live: on_page });
     let tracked = lms || xapi.is_some() || hosted.is_some();
     use_hook(move || {
         if tracked {
             lms::on_exit(move || {
-                if let Some(ctl) = live.try_peek().ok().and_then(|l| *l) {
+                if let Some(ctl) = on_page.try_peek().ok().and_then(|l| *l) {
                     ctl.track(true);
                 }
             });
@@ -963,7 +1067,8 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
     // chrome is mirrored (see `[dir="rtl"]` in player.css).
     let rtl = scormcraft_core::language::is_rtl(course.metadata.language.as_str());
     let contrast = if course.a11y.as_ref().is_some_and(|a| a.high_contrast) { "more" } else { "normal" };
-    let seed = (scormcraft_platform::random() * u32::MAX as f64) as u64;
+    let shared = use_hook(|| try_consume_context::<Option<crate::live::Live>>().flatten()).and_then(|l| l.seed);
+    let seed = shared.unwrap_or((scormcraft_platform::random() * u32::MAX as f64) as u64);
     // An xAPI launch read its saved place before the player started; a
     // SCORM LMS is asked now.
     let silent = xapi.as_ref().is_some_and(crate::XapiStart::silent);
@@ -992,6 +1097,7 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
             None => Engine::new(course.clone(), seed),
         };
         engine.set_mobile_device(mobile_device());
+        engine.set_learner(session.as_ref().and_then(Lms::learner));
         if let Some(on) = liked.subtitles {
             engine.handle(Input::SetCaptions { on });
         }
@@ -1000,6 +1106,7 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
     let ctl = use_ctl(start, base.clone(), course.metadata.language.to_string(), &liked, remember, session.clone());
     let Ctl { engine, view, narration, locale, .. } = ctl;
     let taken_over = carried.is_some();
+    let plain_first = contrast == "more" || asks_for("(prefers-contrast: more)");
     use_hook(move || {
         if let Some(c) = carried {
             let (mut speed, mut volume, mut muted) = (ctl.speed, ctl.volume, ctl.muted);
@@ -1008,9 +1115,17 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
             muted.set(c.muted);
             let mut caption = ctl.caption;
             caption.set(c.caption);
+            let mut effect = ctl.screen_effect;
+            effect.set(c.screen_effect);
         } else if silent {
             let mut muted = ctl.muted;
             muted.set(true);
+        }
+        // Someone who needs more contrast gets the slide as it is, until they
+        // say otherwise.
+        if !taken_over && liked.screen_effect.is_none() && plain_first {
+            let mut effect = ctl.screen_effect;
+            effect.set(false);
         }
         if ctl.lms.peek().is_some() {
             languages.live.set(Some(ctl));
@@ -1043,6 +1158,16 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
         term.set(entry.map(|e| (e, focus::active())));
     });
     use_context_provider(|| Glossary { index: words, show });
+    use_context_provider(|| PanoramaWords {
+        group: tr("360° view").into(),
+        left: tr("Look left").into(),
+        right: tr("Look right").into(),
+        up: tr("Look up").into(),
+        down: tr("Look down").into(),
+        closer: tr("Closer").into(),
+        wider: tr("Wider").into(),
+        start: tr("Back to the start").into(),
+    });
     // Reduced motion, from the course or the learner's system setting.
     let reduced = course.a11y.as_ref().is_some_and(|a| a.reduced_motion) || prefers_reduced_motion();
     use_context_provider(|| ReducedMotion(reduced));
@@ -1057,6 +1182,7 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
         }
     });
     use_video_guard(ctl);
+    crate::live::use_live(ctl);
     #[cfg(target_arch = "wasm32")]
     crate::offline::use_connection(ctl);
     use_effect(move || {
@@ -1091,6 +1217,10 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
     let exit = *shell.exit.read();
     let caption = *ctl.caption.read();
     let mut shell_phone = shell.phone;
+    let mut shell_roomy = shell.roomy;
+    let shell_layout = shell.layout;
+    let skin = shell.skin();
+    let skin_keys = skin.clone();
 
     // A trigger that ends an LMS session leaves the course as well: nothing
     // done after it would count.
@@ -1102,6 +1232,23 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
         };
     }
 
+    // The slide, and what lies over it.
+    let slide = rsx! {
+        ReturnToQuestion {}
+        div { class: "scormcraft-stagearea",
+            if ctl.engine.read().state().lightbox.is_some() {
+                button {
+                    r#type: "button",
+                    class: "scormcraft-button scormcraft-lightbox-close",
+                    onclick: move |_| ctl.send(Input::CloseLightbox),
+                    {tr("Close")}
+                }
+            }
+            DefinitionCard {}
+            Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
+        }
+    };
+    let scripts = ctl.scripts.peek().on;
     rsx! {
         div {
             id: ROOT_ID,
@@ -1133,6 +1280,10 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
                     if *shell_phone.peek() != narrow {
                         shell_phone.set(narrow);
                     }
+                    let room = shell_layout.peek().skin.as_ref().is_none_or(|s| s.fits(size.width, size.height));
+                    if *shell_roomy.peek() != room {
+                        shell_roomy.set(room);
+                    }
                 }
             },
             onkeydown: move |e| {
@@ -1156,40 +1307,42 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
                         e.stop_propagation();
                         ctl.send(Input::CloseLayer { layer_id });
                     }
+                } else if let Some((skin, action)) = skin_keys.as_ref().filter(|_| !modal).and_then(|s| Some((s, s.key(&key_name(&e)?)?))) {
+                    // The page would scroll, or reload, for some of them.
+                    e.prevent_default();
+                    if !e.is_auto_repeating() {
+                        press(ctl, shell, skin, action);
+                    }
                 } else if let Some(input) = key_input(e.key(), rtl) {
                     ctl.send(input)
                 }
             },
+            crate::live::LiveBar {}
+            if scripts {
+                crate::script::Scripts {}
+            }
             // Behind a dialog nothing can be reached.
             div { class: "scormcraft-chrome", "inert": modal.then_some("true"),
-                Bar { region: RegionName::Top, widgets: top, languages: pick_top }
-                div { class: "scormcraft-body",
-                    if !phone {
-                        SidePanel { region: RegionName::Left }
-                    }
-                    main { class: "scormcraft-main",
-                        ReturnToQuestion {}
-                        div { class: "scormcraft-stagearea",
-                            if ctl.engine.read().state().lightbox.is_some() {
-                                button {
-                                    r#type: "button",
-                                    class: "scormcraft-button scormcraft-lightbox-close",
-                                    onclick: move |_| ctl.send(Input::CloseLightbox),
-                                    {tr("Close")}
-                                }
+                if let Some(skin) = skin {
+                    SkinView { skin, languages: pick, {slide} }
+                } else {
+                    Bar { region: RegionName::Top, widgets: top, languages: pick_top }
+                    div { class: "scormcraft-body",
+                        if !phone {
+                            SidePanel { region: RegionName::Left }
+                        }
+                        main { class: "scormcraft-main",
+                            {slide}
+                            if phone {
+                                CaptionsBelow {}
                             }
-                            DefinitionCard {}
-                            Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
+                            Bar { region: RegionName::Bottom, widgets: bottom, languages: pick_bottom }
                         }
-                        if phone {
-                            CaptionsBelow {}
+                        if !phone {
+                            SidePanel { region: RegionName::Right }
                         }
-                        Bar { region: RegionName::Bottom, widgets: bottom, languages: pick_bottom }
+                        Bar { region: RegionName::Overlay, widgets: layout.overlay.widgets.clone() }
                     }
-                    if !phone {
-                        SidePanel { region: RegionName::Right }
-                    }
-                    Bar { region: RegionName::Overlay, widgets: layout.overlay.widgets.clone() }
                 }
             }
             ToastView {}

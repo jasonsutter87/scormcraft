@@ -1,0 +1,16 @@
+[package]
+name = "scormcraft-simulation"
+description = "Software simulations: slides made of pictures of a program and the clicks in it"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+scormcraft-core = { version = "0.3.1", path = "../core" }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+scormcraft-player = { version = "0.3.1", path = "../player" }

@@ -16,7 +16,7 @@ pub enum TtsError {
     UnsupportedLanguage(&'static str),
     #[error("the {0} voices need the espeak-ng program, which isn't installed")]
     NeedsEspeak(&'static str),
-    #[error("no Kokoro model files in {}: {why}", dir.display())]
+    #[error("no speech model in {}: {why}", dir.display())]
     NotInstalled { dir: PathBuf, why: String },
     #[error("couldn't read {}: {source}", path.display())]
     Read { path: PathBuf, source: std::io::Error },

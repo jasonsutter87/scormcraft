@@ -152,8 +152,70 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-body { flex: 1; display: flex; gap: 20px; padding: 20px; min-height: 0; position: relative; }
 .scormcraft-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .scormcraft-stagearea { flex: 1; min-height: 0; width: 100%; position: relative; display: flex; }
+/* A live session: a line over the course, whatever its look. */
+.scormcraft-live { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 16px; padding: 6px 12px; background: var(--scormcraft-text); color: var(--scormcraft-bg); font-size: 14px; }
+.scormcraft-live.trainer { justify-content: space-between; }
+.scormcraft-live-code { font-size: 18px; letter-spacing: .12em; }
+.scormcraft-live-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.scormcraft-live-button { min-height: 32px; padding: 0 12px; border: 1px solid currentColor; border-radius: var(--scormcraft-rs); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.scormcraft-live-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.scormcraft-live-button.danger { background: var(--scormcraft-bg); color: var(--scormcraft-bad); }
+.scormcraft-live-button.main { background: var(--scormcraft-bg); color: var(--scormcraft-text); }
+.scormcraft-live-results { flex: none; display: flex; flex-wrap: wrap; gap: 8px 40px; max-height: 40vh; overflow: auto; padding: 14px 20px; background: var(--scormcraft-surface); color: var(--scormcraft-text); border-bottom: 1px solid var(--scormcraft-border); }
+.scormcraft-live-results > div { flex: 1 1 280px; min-width: 0; }
+.scormcraft-live-results h2 { margin: 0 0 6px; font-size: 18px; }
+.scormcraft-live-results p { margin: 0 0 6px; }
+.scormcraft-live-results :is(ul, ol) { margin: 0; padding: 0; }
+.scormcraft-live-results ol { padding-left: 1.6em; }
+.scormcraft-live-results ol li { padding: 2px 0; }
+.scormcraft-live-results ol li strong { margin-left: 12px; }
+.scormcraft-live-chart li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(60px, 3fr) 2.5em; align-items: center; gap: 12px; padding: 4px 0; list-style: none; }
+.scormcraft-live-chart .right .scormcraft-live-choice { font-weight: 700; }
+.scormcraft-live-choice { overflow-wrap: anywhere; }
+.scormcraft-live-track { height: 14px; border-radius: 7px; background: var(--scormcraft-border); overflow: hidden; }
+.scormcraft-live-track > span { display: block; height: 100%; background: var(--scormcraft-muted); }
+.scormcraft-live-chart .right .scormcraft-live-track > span { background: var(--scormcraft-good); }
+.scormcraft-live-count { text-align: right; font-variant-numeric: tabular-nums; }
+.scormcraft-live-size { display: flex; align-items: center; gap: 6px; }
+.scormcraft-live-size input { width: 4em; min-height: 32px; padding: 0 6px; border: 1px solid currentColor; border-radius: var(--scormcraft-rs); background: transparent; color: inherit; font: inherit; }
+.scormcraft-live-holder { font-style: italic; }
+.scormcraft-tile-holder { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--scormcraft-accent); color: var(--scormcraft-accent-text); font-size: 12px; font-weight: 600; }
+.scormcraft-live-name { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.scormcraft-live-name input { min-height: 44px; padding: 0 12px; border: 1px solid var(--scormcraft-muted); border-radius: var(--scormcraft-rs); background: var(--scormcraft-surface); color: var(--scormcraft-text); font: inherit; font-size: 17px; font-weight: 400; }
+.scormcraft-live-class ul { margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow: auto; }
+.scormcraft-live-class li { display: flex; align-items: center; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--scormcraft-border); }
+.scormcraft-live-class li > :first-child { flex: 1; overflow-wrap: anywhere; }
+.scormcraft-live-class .away { color: var(--scormcraft-muted); }
+.scormcraft-live-where { color: var(--scormcraft-muted); font-size: 14px; }
 .scormcraft-review-return { flex: none; align-self: stretch; display: flex; justify-content: center; padding: 8px 12px 0; }
 .scormcraft-lightbox-close { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 20; }
+/* A skin: the slide inside the author's artwork. */
+.scormcraft-skin { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+.scormcraft-skin-art { position: relative; }
+.scormcraft-skin-picture { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; user-select: none; }
+.scormcraft-skin-screen { position: absolute; overflow: hidden; gap: 0; }
+.scormcraft-player .scormcraft-skin-screen .scormcraft-viewport { padding: 0; }
+.scormcraft-skin-screen .scormcraft-scaler { border-radius: 0; box-shadow: none; }
+.scormcraft-skin-filter { position: absolute; width: 0; height: 0; overflow: hidden; }
+.scormcraft-skin-screen[data-filter] .scormcraft-scaler { filter: url(#scormcraft-screen); }
+/* Under the questions, which stay clear. */
+.scormcraft-skin-screen[data-lines]::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: repeating-linear-gradient(to bottom, var(--scormcraft-lines) 0 1px, transparent 1px 3px); }
+.scormcraft-skin-extras [aria-pressed="false"] { opacity: .75; }
+.scormcraft-skin-zone { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+.scormcraft-skin-zone[data-shape="ellipse"] { border-radius: 50%; }
+.scormcraft-skin-zone:disabled { cursor: default; }
+/* Two rings, light and dark: one of them shows on any artwork. */
+.scormcraft-player .scormcraft-skin-zone:focus-visible { outline: 3px solid #fff !important; outline-offset: 2px; box-shadow: 0 0 0 8px #111; z-index: 1; }
+.scormcraft-skin-zone img { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; pointer-events: none; }
+.scormcraft-skin-zone img.normal { visibility: visible; }
+.scormcraft-skin-zone[data-has~="hover"]:hover:enabled img.normal, .scormcraft-skin-zone[data-has~="pressed"]:active:enabled img:not(.pressed), .scormcraft-skin-zone[data-has~="disabled"]:disabled img.normal { visibility: hidden; }
+.scormcraft-skin-zone:hover:enabled img.hover, .scormcraft-skin-zone:active:enabled img.pressed, .scormcraft-skin-zone:disabled img.disabled { visibility: visible; }
+.scormcraft-skin-zone[data-has~="pressed"]:active:enabled img.hover { visibility: hidden; }
+.scormcraft-skin-display { position: absolute; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.scormcraft-skin-filled { height: 100%; background: currentColor; }
+.scormcraft-skin-extras { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.scormcraft-skin-extras:not(:empty) { padding: 0 12px; }
+.scormcraft-skin-extras > * { margin: 6px 0; }
 .scormcraft-viewport { flex: 1; display: grid; place-items: center; min-width: 0; overflow: hidden; }
 /* A reflowed slide is a page: it starts at the top and scrolls. */
 /* Full bleed, whatever the density says. */

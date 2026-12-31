@@ -50,9 +50,36 @@ const MAX_BODY: usize = 48 * 1024 * 1024;
 const MEDIA: &str = "https://course.invalid";
 
 const PICTURE_TOOL: &str = "slide_picture";
+const SKIN_TOOL: &str = "skin_picture";
+/// Most a picture of a skin is, in px.
+const SKIN_SIZE: (f64, f64) = (1280.0, 1000.0);
+
+/// How the hot zones of a skin are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Zones {
+    Idle,
+    Hover,
+    Pressed,
+    /// Outlined, with their names.
+    Parts,
+}
+
+impl Zones {
+    fn css(self) -> String {
+        let show = |state: &str| {
+            format!(".scormcraft-player .scormcraft-skin-zone[data-has~=\"{state}\"]:enabled img{{visibility:hidden}}.scormcraft-player .scormcraft-skin-zone[data-has~=\"{state}\"]:enabled img.{state}{{visibility:visible}}")
+        };
+        match self {
+            Zones::Idle => String::new(),
+            Zones::Hover => show("hover"),
+            Zones::Pressed => show("pressed"),
+            Zones::Parts => ".scormcraft-skin-zone{outline:3px solid #f0f;background:rgba(255,0,255,.25)}.scormcraft-skin-zone::after{content:attr(aria-label);position:absolute;left:0;top:0;background:#000;color:#fff;font:600 13px/18px system-ui,sans-serif;white-space:nowrap;padding:0 4px;z-index:2}.scormcraft-skin-screen{outline:3px solid #0ff}.scormcraft-skin-display{outline:3px solid #fd0}".into(),
+        }
+    }
+}
 
 pub fn tools() -> Vec<Value> {
-    vec![tool(
+    vec![skin_tool(), tool(
         PICTURE_TOOL,
         "See a slide as a learner would: a picture of it, with every object in place (animations finished) and its question panel. Leave out slide for a numbered sheet of the whole course, 12 slides at a time. Look after building or changing slides, and fix text that is cut off, overlaps or is hard to read. Videos and embedded web pages show as empty boxes. Needs Chrome, Edge, Brave or Chromium on this computer.",
         json!({
@@ -68,7 +95,11 @@ pub fn tools() -> Vec<Value> {
 
 /// Run the tool: what to say and the picture, or `None` if it's another tool.
 pub fn call(name: &str, args: &Value) -> Option<Result<(String, Picture), String>> {
-    (name == PICTURE_TOOL).then(|| run(args))
+    match name {
+        PICTURE_TOOL => Some(run(args)),
+        SKIN_TOOL => Some(run_skin(args)),
+        _ => None,
+    }
 }
 
 #[derive(Debug)]
@@ -105,10 +136,7 @@ fn run(args: &Value) -> Result<(String, Picture), String> {
         Some(other) => return Err(format!("view {other:?} isn't desktop or phone")),
     };
     let (shots, about) = pick(&course, opt(args, "slide"), opt(args, "layer"), args.get("page").and_then(Value::as_u64).unwrap_or(1))?;
-    let media = target.media(&only(course.clone(), &shots), is_drawn)?;
-    if let Some((src, _)) = media.iter().find(|(src, b)| scormcraft_core::media::too_heavy(scormcraft_scorm::mime_for(src.as_str()), b)) {
-        return Err(format!("the drawing {} is too much to draw: it repeats its parts too many times, or can't be read", src.as_str()));
-    }
+    let media = drawable(&target, &course, &shots)?;
     let stage = course.stage_size;
     let sheet = shots[0].caption.is_some();
     let stage_w = f64::from(stage.width);
@@ -121,6 +149,67 @@ fn run(args: &Value) -> Result<(String, Picture), String> {
     };
     let html = page(course, shots, if phone { StillView::Phone } else { StillView::Desktop }, scale, &media)?;
     Ok((about, photograph(&browser, &html, width.round() as u32, MAX_HEIGHT)?))
+}
+
+fn skin_tool() -> Value {
+    tool(
+        SKIN_TOOL,
+        "See a course's player skin as a learner would: its artwork with a slide on the screen, the displays and the hot zones. Look after each change to a skin. zones \"parts\" outlines the screen (blue), the displays (yellow) and the hot zones (pink, with their names), to check they lie on the artwork; \"hover\" and \"pressed\" show those pictures of every zone at once. Needs Chrome, Edge, Brave or Chromium on this computer.",
+        json!({
+            "path": { "type": "string", "description": "A course folder, a course .json file, or app:<course id>. Give it the skin first, with skin_apply." },
+            "slide": { "type": "string", "description": "The slide on the screen: its id, or its number in the course. Default the first." },
+            "zones": { "type": "string", "enum": ["idle", "hover", "pressed", "parts"], "description": "Default idle." }
+        }),
+        &["path"],
+    )
+}
+
+fn run_skin(args: &Value) -> Result<(String, Picture), String> {
+    let target = Target::at(s(args, "path")?)?;
+    let course = target.load()?;
+    let zones = match opt(args, "zones") {
+        None | Some("idle") => Zones::Idle,
+        Some("hover") => Zones::Hover,
+        Some("pressed") => Zones::Pressed,
+        Some("parts") => Zones::Parts,
+        Some(other) => return Err(format!("zones {other:?} isn't idle, hover, pressed or parts")),
+    };
+    let (shots, about) = pick(&course, Some(opt(args, "slide").unwrap_or("1")), None, 1)?;
+    let skin = course.theme.player.as_ref().and_then(|p| p.skin.as_deref()).ok_or("the course has no skin: give it one with skin_apply")?;
+    let browser = browser().ok_or("no browser to draw with: install Chrome, Edge, Brave or Chromium, or set SCORMCRAFT_BROWSER to one. The skin itself is fine.")?;
+    let scale = skin.scale_in(SKIN_SIZE.0, SKIN_SIZE.1);
+    let (width, name) = (skin.width * scale, skin.name.clone());
+    let media = drawable(&target, &course, &shots)?;
+    let html = skin_page(course, &shots[0], scale, zones, &media)?;
+    Ok((format!("The skin \"{name}\". {about}"), photograph(&browser, &html, width.round() as u32, SKIN_SIZE.1 as u32)?))
+}
+
+fn skin_page(course: Course, shot: &Shot, scale: f64, zones: Zones, media: &[(MediaSrc, Vec<u8>)]) -> Result<String, String> {
+    if course.find_slide(&shot.slide).is_some_and(|x| Expansion::of(&course).slide_cost(&course, x).weight > MAX_PAGE_WEIGHT) {
+        return Err("there is too much on this slide to draw: choose another".into());
+    }
+    let mut dom = VirtualDom::new_with_props(SkinPage, SkinPageProps { course: Arc::new(course), slide: shot.slide.clone(), scale });
+    dom.rebuild_in_place();
+    let body = dioxus_ssr::render(&dom);
+    if body.len() > MAX_BODY {
+        return Err("there is too much on this slide to draw: choose another".into());
+    }
+    Ok(document(&with_media(body, media, "use smaller pictures")?, &format!("body{{width:max-content}}.scormcraft-skin-extras{{display:none}}{}", zones.css())))
+}
+
+#[component]
+fn SkinPage(course: Arc<Course>, slide: Id, scale: f64) -> Element {
+    rsx! { Still { course, base: MEDIA, slide_id: slide, view: StillView::Desktop, skin: scale } }
+}
+
+/// The files the pictures of `shots` show; an error for a drawing that would
+/// take too long.
+fn drawable(target: &Target, course: &Course, shots: &[Shot]) -> Result<Vec<(MediaSrc, Vec<u8>)>, String> {
+    let media = target.media(&only(course.clone(), shots), is_drawn)?;
+    if let Some((src, _)) = media.iter().find(|(src, b)| scormcraft_core::media::too_heavy(scormcraft_scorm::mime_for(src.as_str()), b)) {
+        return Err(format!("the drawing {} is too much to draw: it repeats its parts too many times, or can't be read", src.as_str()));
+    }
+    Ok(media)
 }
 
 /// The slides asked for, and a line about them.
@@ -280,10 +369,22 @@ fn page(course: Course, shots: Vec<Shot>, view: StillView, scale: f64, media: &[
     }
     let mut dom = VirtualDom::new_with_props(Page, PageProps { course: Arc::new(course), shots, view, scale });
     dom.rebuild_in_place();
-    let mut body = dioxus_ssr::render(&dom);
+    let body = dioxus_ssr::render(&dom);
     if body.len() > MAX_BODY {
         return Err(too_much());
     }
+    let body = with_media(body, media, if sheet { "look at the slides one at a time, or use smaller pictures" } else { "use smaller pictures, or fewer copies of them" })?;
+    let layout = if sheet {
+        format!("body{{display:grid;grid-template-columns:repeat({COLUMNS},{SHEET_WIDTH}px);gap:16px;padding:16px;background:#fff;width:max-content;box-sizing:border-box}}figcaption{{font:600 14px/28px system-ui,sans-serif;color:#111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:{SHEET_WIDTH}px}}figure>div{{outline:1px solid #bbb}}")
+    } else {
+        "body{width:max-content}".into()
+    };
+    Ok(document(&body, &layout))
+}
+
+/// `body` with the course's files in it. `instead` is what to do when they
+/// are too large.
+fn with_media(mut body: String, media: &[(MediaSrc, Vec<u8>)], instead: &str) -> Result<String, String> {
     // Longest first, so "a.png" doesn't take the start of "a.png.jpg".
     let mut media: Vec<_> = media.iter().collect();
     media.sort_by_key(|(src, _)| std::cmp::Reverse(src.as_str().len()));
@@ -294,9 +395,8 @@ fn page(course: Course, shots: Vec<Shot>, view: StillView, scale: f64, media: &[
         held = held.saturating_add(uses.saturating_mul(bytes.len().div_ceil(3) * 4));
         if held > MAX_INLINE {
             return Err(format!(
-                "the pictures here are too large to draw together, over {} MB with each counted every time it is shown: {}",
+                "the pictures here are too large to draw together, over {} MB with each counted every time it is shown: {instead}",
                 MAX_INLINE / (1024 * 1024),
-                if sheet { "look at the slides one at a time, or use smaller pictures" } else { "use smaller pictures, or fewer copies of them" }
             ));
         }
         if uses == 0 {
@@ -307,15 +407,15 @@ fn page(course: Course, shots: Vec<Shot>, view: StillView, scale: f64, media: &[
             body = body.replace(&address, &data);
         }
     }
-    let layout = if sheet {
-        format!("body{{display:grid;grid-template-columns:repeat({COLUMNS},{SHEET_WIDTH}px);gap:16px;padding:16px;background:#fff;width:max-content;box-sizing:border-box}}figcaption{{font:600 14px/28px system-ui,sans-serif;color:#111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:{SHEET_WIDTH}px}}figure>div{{outline:1px solid #bbb}}")
-    } else {
-        "body{width:max-content}".into()
-    };
-    Ok(format!(
+    Ok(body)
+}
+
+/// A page that shows `body` and can load nothing.
+fn document(body: &str, layout: &str) -> String {
+    format!(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'\">\
          <style>{STYLES}</style><style>html,body{{height:auto;overflow:visible;background:#fff}}body,figure{{margin:0}}{layout}</style></head><body>{body}</body></html>"
-    ))
+    )
 }
 
 /// The ways `src` can be written in the page: as it is, escaped in an
@@ -731,6 +831,22 @@ mod tests {
         let calls = session.devtools.ask("Runtime.evaluate", json!({ "expression": "window.calls", "returnByValue": true })).unwrap();
         assert_eq!(calls["result"]["value"], 2, "both scripts tried");
         assert!(heard.is_err(), "something was sent");
+    }
+
+    #[test]
+    fn a_skin_is_drawn_with_the_slide_on_its_screen() {
+        let mut c = sample("phishing-awareness");
+        let pocket = scormcraft_theme_packs::skin::builtin().remove(0);
+        let media: Vec<(MediaSrc, Vec<u8>)> = pocket.files.iter().map(|(p, b)| (MediaSrc::try_from(p.as_str()).unwrap(), b.clone())).collect();
+        c.theme.player.get_or_insert_with(Default::default).skin = Some(Box::new(pocket.pack.skin));
+        let (shots, _) = pick(&c, Some("2"), None, 1).unwrap();
+        let out = skin_page(c, &shots[0], 0.5, Zones::Parts, &media).unwrap();
+        assert!(out.contains("How this course works") && out.contains("2 / 12") && out.contains("aria-label=\"Next slide\""), "the slide, a display and a zone");
+        assert!(out.contains("width:800px;height:430px;") && !out.contains(MEDIA) && !out.contains("<script"));
+        if let Some(browser) = browser() {
+            let p = photograph(&browser, &out, 800, 1000).unwrap();
+            assert_eq!((p.width, p.height), (800, 430));
+        }
     }
 
     #[test]

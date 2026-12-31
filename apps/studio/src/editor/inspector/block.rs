@@ -845,8 +845,19 @@ fn KindPanel(block: Block, locale: String) -> Element {
     let doc = use_context::<Doc>();
     match &block.kind {
         BlockKind::Text { content, style } => text_section(doc, &block, &locale, content, style),
-        BlockKind::Image { src, alt, .. } => image_section(doc, &block, &locale, src, alt),
-        BlockKind::Video { src, .. } | BlockKind::Audio { src, .. } => media_section(doc, &block, src),
+        BlockKind::Image { src, alt, .. } => rsx! {
+            {image_section(doc, &block, &locale, src, alt)}
+            super::panorama::PanoramaSection { block: block.clone() }
+        },
+        BlockKind::Video { src, .. } | BlockKind::Audio { src, .. } => rsx! {
+            {media_section(doc, &block, src)}
+            if super::captions::can_have(&block) {
+                super::captions::VideoSubtitles { key: "{block.id()} {src} {locale}", block: block.clone(), locale: locale.clone() }
+            }
+            if super::panorama::can_be(&block) {
+                super::panorama::PanoramaSection { block: block.clone() }
+            }
+        },
         BlockKind::Shape { shape, .. } => shape_section(doc, &block, *shape),
         BlockKind::Button { label, action, .. } => button_section(doc, &block, &locale, label, action.as_ref()),
         BlockKind::Embed { html } => embed_section(doc, &block, html),

@@ -34,10 +34,10 @@ pub enum PackError {
     Limit(&'static str),
     #[error("unsafe path in the zip: {0}")]
     UnsafePath(String),
-    #[error("the zip has no theme.json at its top level")]
-    NoManifest,
-    #[error("theme.json: {0}")]
-    BadManifest(PackFormatError),
+    #[error("the zip has no {0} at its top level")]
+    NoManifest(&'static str),
+    #[error("{0}: {1}")]
+    BadManifest(&'static str, PackFormatError),
     #[error("the pack has {} problem(s); first: {}", .0.len(), .0.first().map(ToString::to_string).unwrap_or_default())]
     Invalid(Vec<Issue>),
 }
@@ -47,7 +47,7 @@ impl PackError {
     pub fn issues(&self) -> Vec<Issue> {
         match self {
             PackError::Invalid(issues) => issues.clone(),
-            PackError::BadManifest(e) => vec![Issue { path: pointer(&e.path), message: e.message.clone() }],
+            PackError::BadManifest(_, e) => vec![Issue { path: pointer(&e.path), message: e.message.clone() }],
             other => vec![Issue { path: String::new(), message: other.to_string() }],
         }
     }
@@ -66,6 +66,53 @@ fn pointer(path: &str) -> String {
     if out.is_empty() || out == "/" { String::new() } else if out.starts_with('/') { out } else { format!("/{out}") }
 }
 
+const THEME: &str = "theme.json";
+
+/// The text of the manifest called `name`, taken out of `files`.
+pub(crate) fn manifest(files: &mut BTreeMap<String, Vec<u8>>, name: &'static str) -> Result<String, PackError> {
+    let bytes = files.remove(name).ok_or(PackError::NoManifest(name))?;
+    if bytes.len() > MAX_MANIFEST_BYTES {
+        return Err(PackError::Limit("the size of its description"));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| PackError::BadManifest(name, PackFormatError { path: String::new(), message: "not UTF-8 text".into() }))?;
+    Ok(text.trim_start_matches('\u{feff}').to_owned())
+}
+
+/// The files of a zip, within the limits above: the one called `manifest`,
+/// and what is in `fonts/` and `media/`.
+pub(crate) fn read_zip(bytes: &[u8], manifest: &str) -> Result<BTreeMap<String, Vec<u8>>, PackError> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| PackError::NotAZip(e.to_string()))?;
+    if zip.len() > MAX_ENTRIES {
+        return Err(PackError::Limit("entry count"));
+    }
+    let mut files = BTreeMap::new();
+    let mut total = 0u64;
+    for i in 0..zip.len() {
+        let entry = zip.by_index(i).map_err(|e| PackError::NotAZip(e.to_string()))?;
+        let raw = String::from_utf8_lossy(entry.name_raw()).into_owned();
+        let is_dir = entry.is_dir();
+        let path = normalize(&raw)?;
+        if is_dir || path.is_empty() || !is_wanted(&path, manifest) {
+            continue;
+        }
+        if entry.size() > MAX_ENTRY_BYTES {
+            return Err(PackError::Limit("entry size"));
+        }
+        let budget = MAX_ENTRY_BYTES.min(MAX_TOTAL_BYTES.saturating_sub(total));
+        let mut data = Vec::new();
+        entry.take(budget + 1).read_to_end(&mut data).map_err(|e| PackError::NotAZip(e.to_string()))?;
+        if data.len() as u64 > budget {
+            return Err(PackError::Limit(if budget == MAX_ENTRY_BYTES { "entry size" } else { "total expanded size" }));
+        }
+        total += data.len() as u64;
+        if total > RATIO_CHECK_BYTES && total / (bytes.len() as u64).max(1) > MAX_EXPANSION_RATIO {
+            return Err(PackError::Limit("expansion ratio"));
+        }
+        files.insert(path, data);
+    }
+    Ok(files)
+}
+
 /// A pack and the files it ships with, keyed by their path in the zip.
 #[derive(Debug, Clone)]
 pub struct Package {
@@ -76,47 +123,12 @@ pub struct Package {
 impl Package {
     /// Read and check a zip.
     pub fn from_zip(bytes: &[u8]) -> Result<Self, PackError> {
-        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| PackError::NotAZip(e.to_string()))?;
-        if zip.len() > MAX_ENTRIES {
-            return Err(PackError::Limit("entry count"));
-        }
-        let mut files = BTreeMap::new();
-        let mut total = 0u64;
-        for i in 0..zip.len() {
-            let entry = zip.by_index(i).map_err(|e| PackError::NotAZip(e.to_string()))?;
-            let raw = String::from_utf8_lossy(entry.name_raw()).into_owned();
-            let is_dir = entry.is_dir();
-            let path = normalize(&raw)?;
-            if is_dir || path.is_empty() || !is_wanted(&path) {
-                continue;
-            }
-            if entry.size() > MAX_ENTRY_BYTES {
-                return Err(PackError::Limit("entry size"));
-            }
-            let budget = MAX_ENTRY_BYTES.min(MAX_TOTAL_BYTES.saturating_sub(total));
-            let mut data = Vec::new();
-            entry.take(budget + 1).read_to_end(&mut data).map_err(|e| PackError::NotAZip(e.to_string()))?;
-            if data.len() as u64 > budget {
-                return Err(PackError::Limit(if budget == MAX_ENTRY_BYTES { "entry size" } else { "total expanded size" }));
-            }
-            total += data.len() as u64;
-            if total > RATIO_CHECK_BYTES && total / (bytes.len() as u64).max(1) > MAX_EXPANSION_RATIO {
-                return Err(PackError::Limit("expansion ratio"));
-            }
-            files.insert(path, data);
-        }
-        Self::from_files(files)
+        Self::from_files(read_zip(bytes, THEME)?)
     }
 
     /// Check a pack read from `files` (`theme.json` plus its fonts and media).
     pub fn from_files(mut files: BTreeMap<String, Vec<u8>>) -> Result<Self, PackError> {
-        let manifest = files.remove("theme.json").ok_or(PackError::NoManifest)?;
-        if manifest.len() > MAX_MANIFEST_BYTES {
-            return Err(PackError::Limit("theme.json size"));
-        }
-        let text = std::str::from_utf8(&manifest)
-            .map_err(|_| PackError::BadManifest(PackFormatError { path: String::new(), message: "not UTF-8 text".into() }))?;
-        let pack = ThemePack::from_json(text.trim_start_matches('\u{feff}')).map_err(PackError::BadManifest)?;
+        let pack = ThemePack::from_json(&manifest(&mut files, THEME)?).map_err(|e| PackError::BadManifest(THEME, e))?;
         let package = Package { pack, files };
         package.check().map_err(PackError::Invalid)?;
         Ok(package)
@@ -167,7 +179,7 @@ pub fn mime_of(path: &str) -> Option<&'static str> {
 }
 
 /// Why a file isn't what its name says, if so.
-fn file_problem(path: &str, bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn file_problem(path: &str, bytes: &[u8]) -> Option<&'static str> {
     if bytes.is_empty() {
         return Some("is empty");
     }
@@ -201,8 +213,8 @@ fn file_problem(path: &str, bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// Only these are kept; the rest of a zip is ignored.
-fn is_wanted(path: &str) -> bool {
-    path == "theme.json" || path.starts_with("fonts/") || path.starts_with("media/")
+fn is_wanted(path: &str, manifest: &str) -> bool {
+    path == manifest || path.starts_with("fonts/") || path.starts_with("media/")
 }
 
 fn normalize(raw: &str) -> Result<String, PackError> {
@@ -233,12 +245,16 @@ fn normalize(raw: &str) -> Result<String, PackError> {
 /// Build a zip from a package, with `theme.json` first. For tests, and for
 /// tools that write packs.
 pub fn to_zip(package: &Package) -> Vec<u8> {
+    write_zip(THEME, &package.pack.to_json(), &package.files)
+}
+
+pub(crate) fn write_zip(manifest: &str, json: &str, files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     use std::io::Write;
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    w.start_file("theme.json", opts).expect("zip entry");
-    w.write_all(package.pack.to_json().as_bytes()).expect("zip write");
-    for (path, bytes) in &package.files {
+    w.start_file(manifest, opts).expect("zip entry");
+    w.write_all(json.as_bytes()).expect("zip write");
+    for (path, bytes) in files {
         w.start_file(path.as_str(), opts).expect("zip entry");
         w.write_all(bytes).expect("zip write");
     }

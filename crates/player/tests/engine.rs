@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use scormcraft_core::schema::{Course, ScalarValue};
 use scormcraft_core::Id;
-use scormcraft_player::{Answer, Effect, Input, Player, PlayerState, Refusal};
+use scormcraft_player::{Answer, Effect, Input, Learner, Player, PlayerState, Refusal};
 use serde_json::{json, Value};
 
 fn id(n: u32) -> String {
@@ -2088,4 +2088,147 @@ fn of_several_picked_answers_the_one_that_agrees_with_the_verdict_speaks() {
     p.handle(Input::Start);
     p.handle(Input::Submit { id: iid(30), answer: Answer::Choices([iid(40)].into_iter().collect()) });
     assert!(p.state().layers.is_empty());
+}
+
+#[test]
+fn in_a_live_session_the_trainer_changes_the_slides() {
+    let go = |n: u32, event: Value, to: u32| json!({ "id": id(n), "event": event, "actions": [{ "type": "goToSlide", "slideId": id(to) }] });
+    let c = course(
+        vec![
+            slide(10, json!({ "blocks": [button(20)], "triggers": [go(30, json!({ "type": "click", "targetId": id(20) }), 12), go(31, json!({ "type": "slideEnd" }), 13)] })),
+            slide(11, json!({ "advanceBehavior": "auto", "duration": 100, "triggers": [go(32, json!({ "type": "slideStart" }), 13)] })),
+            slide(12, json!({})),
+            slide(13, json!({})),
+        ],
+        json!({ "navigation": { "mode": "locked" } }),
+    );
+    let mut p = Player::new(c.clone(), 1);
+    p.set_led(true);
+    p.handle(Input::Start);
+    for held in [Input::Next, Input::GoToSlide { slide_id: iid(12) }, Input::Click { block_id: iid(20) }, Input::Retry] {
+        let fx = p.handle(held.clone());
+        assert_eq!((refused(&fx), entered(&fx)), (Some(Refusal::Led), vec![]), "{held:?}");
+    }
+    // Past what the course would allow, and not where the slides' own triggers point.
+    assert_eq!(entered(&p.handle(Input::Follow { slide_id: iid(11) })), [iid(11)]);
+    assert!(entered(&p.handle(Input::Tick { ms: 5_000.0 })).is_empty(), "doesn't go on by itself");
+    assert!(p.handle(Input::Follow { slide_id: iid(11) }).is_empty(), "there already");
+    assert_eq!(refused(&p.handle(Input::Follow { slide_id: iid(99) })), Some(Refusal::UnknownTarget));
+    // Let go, the course's own rules hold again.
+    p.set_led(false);
+    assert_eq!(refused(&p.handle(Input::GoToSlide { slide_id: iid(13) })), Some(Refusal::NotVisited));
+    assert_eq!(entered(&p.handle(Input::Prev)), [iid(10)]);
+
+    let mut trainer = Player::new(c, 1);
+    trainer.set_leads(true);
+    trainer.handle(Input::Start);
+    assert_eq!(entered(&trainer.handle(Input::GoToSlide { slide_id: iid(12) })), [iid(13)], "the slide's own trigger still counts");
+    assert_eq!(entered(&trainer.handle(Input::GoToSlide { slide_id: iid(12) })), [iid(12)]);
+}
+
+#[test]
+fn a_team_leads_nobody_past_what_the_course_allows() {
+    let slides = || {
+        vec![
+            slide(10, json!({
+                "blocks": [button(20)],
+                "triggers": [{ "id": id(30), "event": { "type": "click", "targetId": id(20) }, "actions": [{ "type": "restartCourse" }] }]
+            })),
+            slide(11, json!({})),
+            slide(12, json!({})),
+        ]
+    };
+    let mut p = Player::new(course(slides(), json!({ "navigation": { "mode": "linear" } })), 1);
+    p.handle(Input::Start);
+    // The next slide, as others may be quicker, but none that is still closed.
+    assert_eq!([10, 11, 12, 99].map(|n| p.may_come_along(&iid(n))), [true, true, false, false]);
+    p.handle(Input::Follow { slide_id: iid(11) });
+    assert!(p.may_come_along(&iid(10)) && p.may_come_along(&iid(12)));
+    p.set_led(true);
+    assert!(!p.may_come_along(&iid(10)), "the trainer leads");
+    p.set_led(false);
+
+    // Nobody can clear what the others have done.
+    p.handle(Input::Prev);
+    p.set_in_team(true);
+    assert_eq!(refused(&p.handle(Input::Click { block_id: iid(20) })), Some(Refusal::Led));
+    p.set_in_team(false);
+    assert_eq!(refused(&p.handle(Input::Click { block_id: iid(20) })), None);
+
+    let free = Player::new(course(slides(), json!({ "navigation": { "mode": "free" } })), 1);
+    assert!(free.may_come_along(&iid(12)));
+}
+
+#[test]
+fn a_slide_begins_afresh_for_a_team() {
+    let c = course(
+        vec![
+            slide(10, json!({
+                "blocks": [button(20)],
+                "layers": [{ "id": id(40), "name": "More", "blocks": [], "visible": false, "revisitBehavior": "resume" }],
+                "triggers": [{ "id": id(30), "event": { "type": "click", "targetId": id(20) }, "actions": [{ "type": "showLayer", "layerId": id(40) }] }]
+            })),
+            slide(11, json!({})),
+        ],
+        json!({}),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Click { block_id: iid(20) });
+    assert_eq!(p.state().layers, [iid(40)]);
+    assert_eq!(entered(&p.handle(Input::Afresh { slide_id: iid(10) })), [iid(10)]);
+    assert!(p.state().layers.is_empty());
+    assert_eq!(entered(&p.handle(Input::Afresh { slide_id: iid(11) })), [iid(11)]);
+    assert_eq!(entered(&p.handle(Input::Prev)), [iid(10)]);
+}
+
+#[test]
+fn a_course_can_greet_its_learner() {
+    let var = |n: u32, name: &str, unnamed: &str| json!({ "id": id(n), "name": name, "type": "string", "defaultValue": unnamed, "system": true });
+    let greets = json!({ "id": id(60), "name": "greet", "event": { "type": "slideStart" },
+        "conditions": [{ "variableId": id(51), "operator": "==", "value": "Ada" }],
+        "actions": [{ "type": "setVariable", "variableId": id(51), "value": "Bob" }, { "type": "setVariable", "variableId": id(52), "value": "yes" }] });
+    let c = course(
+        vec![slide(10, json!({ "triggers": [greets] })), slide(11, json!({}))],
+        json!({ "variables": [var(50, "Learner.Name", "Learner"), var(51, "Learner.FirstName", "friend"),
+            { "id": id(52), "name": "greeted", "type": "string", "defaultValue": "no" }] }),
+    );
+    let mut nameless = Player::new(c.clone(), 1);
+    nameless.set_learner(None);
+    nameless.handle(Input::Start);
+    assert_eq!((nameless.text_values()["Learner.FirstName"].as_str(), nameless.text_values()["greeted"].as_str()), ("friend", "no"));
+
+    let mut p = Player::new(c.clone(), 1);
+    p.set_learner(Learner::from_lms("Lovelace, Ada"));
+    p.handle(Input::Start);
+    let shown = p.text_values();
+    assert_eq!((shown["Learner.Name"].as_str(), shown["Learner.FirstName"].as_str()), ("Ada Lovelace", "Ada"), "no trigger sets it");
+    assert_eq!(shown["greeted"], "yes", "a trigger can test it");
+
+    // The name comes from the launch, never from what was saved.
+    let back = Player::resume(c, p.state().clone());
+    assert_eq!(back.text_values()["Learner.Name"], "Learner");
+}
+
+#[test]
+fn a_click_on_a_hotspot_answers_a_slide_that_asks_for_the_right_one() {
+    let spot = |n: u32| json!({ "id": id(n), "type": "hotspot", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+    let next = |n: u32, event: &str| json!({ "id": id(n), "name": event, "event": { "type": event }, "actions": [{ "type": "nextSlide" }] });
+    let step = |n: u32| slide(n, json!({ "blocks": [spot(n * 10), spot(n * 10 + 1), button(n * 10 + 2)], "triggers": [next(n * 10 + 3, "quizPass"), next(n * 10 + 4, "quizFail")],
+        "revisitBehavior": "resume", "freeformInteraction": { "type": "hotspot", "correctBlockIds": [id(n * 10 + 1)] } }));
+    let mut p = Player::new(course(vec![step(10), step(11), slide(12, json!({}))], json!({ "navigation": { "mode": "free" } })), 1);
+    p.handle(Input::Start);
+    let click = |p: &mut Player, n: u32| p.handle(Input::Click { block_id: iid(n) });
+    // Not a hotspot: no answer.
+    assert!(!click(&mut p, 102).iter().any(|e| matches!(e, Effect::Graded { .. })));
+    click(&mut p, 101);
+    assert_eq!((p.current_slide().id(), p.score()), (&iid(11), Some(50.0)));
+    click(&mut p, 110);
+    assert_eq!((p.current_slide().id(), p.score()), (&iid(12), Some(50.0)), "a wrong one goes on too, without points");
+
+    // Back again: the answer stands.
+    p.handle(Input::GoToSlide { slide_id: iid(11) });
+    let again = click(&mut p, 111);
+    assert!(!again.iter().any(|e| matches!(e, Effect::Graded { .. } | Effect::Refused { .. })), "{again:?}");
+    assert_eq!(p.score(), Some(50.0));
 }

@@ -46,6 +46,7 @@ mod playback;
 mod player_content;
 mod player_page;
 mod player_questions;
+mod player_skin;
 mod pools;
 mod question_file;
 mod preview;
@@ -58,6 +59,9 @@ mod video;
 mod review_file;
 mod review_progress;
 mod ribbon;
+mod scripts;
+mod simulation;
+mod skin_editor;
 mod slide_props;
 mod styles;
 mod statusbar;
@@ -507,6 +511,12 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             }
             if (ui.question_file)() {
                 question_file::QuestionFileDialog {}
+            }
+            if (ui.scripts_dialog)() {
+                scripts::ScriptsDialog {}
+            }
+            if (ui.simulation)() {
+                simulation::SimulationDialog {}
             }
             triggers::TriggerOverlays {}
             if (ui.spelling_dialog)() {

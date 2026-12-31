@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
 
+use crate::engine::environment;
 use crate::english::{self, Lexicon};
 use crate::error::TtsError;
 use crate::phonemize::{has_espeak, phonemize_sentence, phonemize_word};
@@ -284,14 +284,6 @@ fn list_voices(dir: &Path) -> Result<BTreeMap<String, VoiceInfo>, TtsError> {
         }
     }
     Ok(out)
-}
-
-/// ONNX Runtime allows one environment per process, so loads share it.
-fn environment() -> Result<&'static Environment, TtsError> {
-    static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
-    ENV.get_or_init(|| ort::environment::init().with_name("scormcraft-tts").build().map_err(|e| e.to_string()))
-        .as_ref()
-        .map_err(|e| TtsError::Engine(e.clone()))
 }
 
 /// Fail at load, not mid-sentence, if this isn't the Kokoro model.

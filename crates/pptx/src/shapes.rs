@@ -576,7 +576,7 @@ impl<'w, 'p> Walker<'w, 'p> {
                 }
             }
         }
-        let kind = BlockKind::Image { src, alt: loc(self.locale(), alt.chars().take(1000).collect::<String>()), fit: ImageBlockFit::Fill, filter: None, crop: image_crop };
+        let kind = BlockKind::Image { src, alt: loc(self.locale(), alt.chars().take(1000).collect::<String>()), fit: ImageBlockFit::Fill, filter: None, crop: image_crop, panorama: None };
         let mut block = Block::new(pos, size, kind);
         block.base.flip_h = xf.flip_h;
         block.base.flip_v = xf.flip_v;
@@ -625,7 +625,7 @@ impl<'w, 'p> Walker<'w, 'p> {
         let kind = if media.audio {
             BlockKind::Audio { src, autoplay: false, voiceover: None, captions: None, show_on_canvas: Some(true) }
         } else {
-            BlockKind::Video { src, provider, autoplay: false, captions: None, chapters: Vec::new() }
+            BlockKind::Video { src, provider, autoplay: false, captions: None, chapters: Vec::new(), panorama: None }
         };
         let block = Block::new(pos, size, kind);
         let block = self.finish(block, cnv, xf.rot, part);

@@ -19,11 +19,13 @@ use crate::{motion, states, theme};
 
 mod captions;
 mod content;
+pub mod panorama;
 pub(crate) mod video;
 
 pub use captions::Captions;
 pub use content::EMBED_CSP;
 use content::BlockContent;
+use panorama::Pins;
 
 /// Lay flow slides out for a phone held upright (see [`crate::flow`]),
 /// `width` stage pixels wide and at least `min_height` tall. Provided by
@@ -179,6 +181,7 @@ fn focus_ordered(blocks: &[Block]) -> Vec<&Block> {
 #[component]
 pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let env = use_context::<Env>();
+    use_context_provider(|| Pins { at: Signal::new(BTreeMap::new()), wanted: Signal::new(None) });
     // What each component expands to, kept for the instances inside it. A
     // component that holds itself, nests too deep or is too big isn't drawn.
     // A host that draws many stages of one course (the studio's slide list)
@@ -554,6 +557,10 @@ pub fn BlockView(
     let mut after_drag = use_signal(|| false);
     // The style properties this block set the last time it was drawn.
     let set_before = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(BTreeSet::<String>::new())));
+    // Its place in a 360° picture, if it is pinned to one.
+    let pins = try_consume_context::<Pins>();
+    let pin_id = block.id().clone();
+    let pinned = use_memo(use_reactive!(|pin_id| pins.and_then(|p| p.at.read().get(&pin_id).copied())))();
     let view = env.view.read();
     let state = view.states.get(block.id()).cloned().unwrap_or_else(|| block.base.initial_state.clone());
     let preview = env.editing.then(try_consume_context::<StatePreview>).flatten();
@@ -633,6 +640,9 @@ pub fn BlockView(
         transform.push(format!("translate({:.1}px,{:.1}px)", d.dx, d.dy));
         style.push_str(&format!("transform:{};z-index:1000;pointer-events:none;cursor:grabbing;", transform.join(" ")));
     }
+    if let Some(at) = &pinned {
+        style.push_str(&panorama::pinned_css(*at));
+    }
     // Dioxus keeps an inline style property that a new style leaves out (its
     // interpreter restores it), so one this block set last time and doesn't
     // now is set back to neutral: a block leaving the disabled state would
@@ -678,6 +688,10 @@ pub fn BlockView(
                     e.prevent_default();
                     env.emit.call(BlockEvent::Click(key_id.clone()));
                 }
+            },
+            onfocusin: {
+                let id = id.clone();
+                move |_| if let (Some(None), Some(mut p)) = (pinned, pins) { p.wanted.set(Some(id.clone())) }
             },
             onclick: move |e| {
                 e.stop_propagation();
@@ -779,6 +793,8 @@ fn is_control(kind: &BlockKind) -> bool {
             | BlockKind::Video { .. }
             | BlockKind::Audio { .. }
             | BlockKind::Embed { .. }
+            // It has buttons of its own.
+            | BlockKind::Image { panorama: Some(_), .. }
     )
 }
 

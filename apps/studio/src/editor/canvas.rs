@@ -4,8 +4,8 @@
 
 mod drag;
 mod flow;
-mod frame;
-mod geom;
+pub(super) mod frame;
+pub(super) mod geom;
 mod inline_text;
 mod motion_overlay;
 pub mod rulers;

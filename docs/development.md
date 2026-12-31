@@ -54,6 +54,11 @@ Phase 2 (runtime) is in place:
 
 Phase 3 (studio) has its first working version:
 
+- `crates/handoff`: a course as a project for another tool, `.pptx` or
+  `.story`. It works out where a browser would put everything, then writes
+  plain objects. No Storyline has opened its `.story` files yet; the format is
+  known only from files Storyline saved, so test a change by importing the
+  result again, and keep to the elements and attributes seen in such files
 - `crates/edit`: edits as invertible ops, with undo/redo
 - `crates/player-ui`: the player UI, shared by `player-web` and the studio
 - `apps/studio`: sign in, course library, and the editor (outline, canvas,
@@ -85,7 +90,7 @@ none: one person, one computer. Review works differently in each (see [Review](#
 | `SCORMCRAFT_HEADER_TIMEOUT_SECS` | `15` | longest a client may take to send a request's headers; also how long an idle connection is kept between requests |
 | `SCORMCRAFT_BODY_TIMEOUT_SECS` | `30` | longest a request body may go without sending anything (a large upload on a slow link is fine: the clock restarts on each chunk); `0` turns it off |
 | `SCORMCRAFT_MAX_CONNECTIONS` | `512` | connections open at once; more wait to be accepted. Keep it below the process's open-file limit (`ulimit -n`, often 1024) |
-| `SCORMCRAFT_MAX_CONNECTIONS_PER_IP` | `64` (`0` with `SCORMCRAFT_TRUST_PROXY=1`) | connections one address may hold at once; `0` is no limit |
+| `SCORMCRAFT_MAX_CONNECTIONS_PER_IP` | `64` (`0` with `SCORMCRAFT_TRUST_PROXY=1`) | connections one address may hold at once; `0` is no limit. A browser opens up to seven while a course loads, so for a class behind one address set it to seven for each learner |
 | `SCORMCRAFT_WRITE_TIMEOUT_SECS` | `30` | a client that stops reading its response for this long is disconnected |
 | `SCORMCRAFT_MIN_BODY_RATE` | `1024` | slowest accepted request body, bytes a second, after a 10 s allowance; `0` turns it off |
 | `SCORMCRAFT_REVISIONS_KEEP` | `100` | saved revisions kept per course; `0` keeps every one. Applies to the desktop app too |
@@ -267,7 +272,7 @@ SCORMCraft server running inside it, in-process (no network port), its data in
 
 ```sh
 PATH=$HOME/.cargo/bin:$PATH cargo run -p scormcraft-studio --no-default-features --features desktop
-apps/studio/macos/bundle.sh [--with-voice] [--dmg] [--install]   # target/mac/SCORMCraft.app
+apps/studio/macos/bundle.sh [--universal] [--with-voice] [--dmg] [--install]   # target/mac/SCORMCraft.app
 ```
 
 There is no sign-in in the Mac app: one person on one computer, so it opens
@@ -282,7 +287,11 @@ sign-in, and the web studio it serves.
 The bundle carries the player its exports ship; `--with-voice` adds the
 speech model, which the app otherwise offers to download (see
 [Voices](#voices));
-`--install` copies it to `/Applications`. It is
+`--install` copies it to `/Applications`; `--universal` makes one app for
+Apple silicon and Intel, as releases are. For Intel it carries Microsoft's own
+ONNX Runtime 1.23.2 in `Contents/Frameworks`, the last one made for it (it needs
+macOS 13.4; the rest of the app needs 12.3). Outside the app, set `ORT_DYLIB_PATH` to
+that library to use the voices on an Intel Mac. The app is
 signed ad hoc, for this Mac. How the two builds share their code is in
 [decision 0006](decisions/0006-mac-app.md). The app is tested end to end
 by `e2e/desktop` (`python3 e2e/desktop/test_app.py`, after a debug build), which
@@ -304,6 +313,23 @@ English needs nothing else. The Spanish, French, Hindi, Italian and Brazilian Po
 `espeak-ng` program (`brew install espeak-ng`, `apt install espeak-ng`, or its Windows installer) and are listed once it is
 found. SCORMCraft doesn't ship it, because its licence (GPL) differs from ours.
 
+### Subtitles from a recording
+
+**Make subtitles from the recording** (in the Voiceover panel, and for a video in its settings) uses
+[Whisper](https://github.com/openai/whisper) (`crates/tts/src/whisper.rs`), in the format ONNX Runtime reads. Like the
+voices, it is fetched only when someone asks, and every file is checked. There are two sizes, both under the Apache-2.0 licence:
+
+| | Download | On an 8 GB Mac, 29 s of English | Words |
+|---|---|---|---|
+| whisper-base | 73 MB | about 3 s | right in clear English; several wrong in our Spanish and German tests |
+| whisper-small | 224 MB | about 24 s | one or two wrong in each of the same Spanish and German tests |
+
+In the desktop app they go under `models/whisper` in the data folder. For a server, run `scormcraft listener <folder>`
+(`--quick` for the small one) and set `SCORMCRAFT_WHISPER_DIR` to that folder. The studio sends the recording to its server 30 seconds
+at a time; the server keeps nothing, and lets go of the model after two minutes without use, since it takes 1 to 3 GB of
+memory. To try a model from the command line:
+`cargo run --release -p scormcraft-tts --example listen -- <folder> <16 kHz mono .wav> [language]`.
+
 ## Updates
 
 The desktop app updates itself. A few seconds after it starts, and then once a day while it is open, it asks
@@ -321,7 +347,7 @@ under "What's new" and a "Later" button. Nothing is installed until you press Re
 - **Per system:** the Mac app replaces itself (the old copy is kept until the new one has started); if it runs from a
   disk image or a folder you can't write to, it offers the download instead. Windows runs the new installer when you press
   Restart, of the kind you installed with (`.msi` or setup `.exe`). The portable Windows `.zip` tells you a new version is
-  available and links to the download page; unpack it over the old folder. A Linux AppImage replaces itself. A `.deb` or `.rpm` install is left to your package manager: the app tells you a new
+  available and links to the download page; unpack it over the old folder. A Linux AppImage replaces itself, after checking our signature; AppImage managers that update it instead take the file from the GitHub release, without that check. A `.deb` or `.rpm` install is left to your package manager: the app tells you a new
   version is available and links to the download page.
 
 How releases are signed, and how to rotate the key, is in [CONTRIBUTING.md](../CONTRIBUTING.md#signing-updates).
@@ -379,6 +405,13 @@ the folder from any web host (or `python3 -m http.server`) and it works the same
 link-based review: an author or admin makes one link per reviewer in the
 Review pane (**Reviewers** tab), emailed if the server can send email. The
 reviewer needs no account, and comments arrive live.
+
+**On a self-hosted server: live training.** A trainer leads a class through a
+course that is shared by link ([live-training.md](live-training.md)). The rules
+are in `crates/session`, the connections in `apps/server/src/session.rs`, and
+the player's side in `crates/player-ui/src/live.rs`. Learners' pages are at
+`/play/{code}/`, the trainer's at `/play/{token}/`, and the address is all that
+says who someone is.
 
 **On a self-hosted server: sharing by link.** File > Export puts a course at
 `/play/{token}/` for anyone who has the address (`apps/server/src/publish.rs`).
@@ -494,6 +527,9 @@ Before changing the course JSON, the SQL schema or the player's resume
 state, read "Long-lived formats" in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## A simple LMS to try SCORM packages in
+
+`sdk/embed` runs courses in other web apps: `npm test` there tests its SCORM API,
+and `e2e/tests/embed.spec.ts` the whole of it.
 
 `e2e/lms` is a small LMS with one learner. It holds a course to the SCORM 1.2
 and 2004 rules: a value or a call the standard doesn't allow is refused and

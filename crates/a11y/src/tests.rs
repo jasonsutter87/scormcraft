@@ -198,3 +198,46 @@ fn text_is_read_on_what_the_slides_master_draws() {
     c.scenes[0].slides[0].base.slide_master_id = Some(scormcraft_core::Id::try_from(id).unwrap());
     assert_eq!(rules(&c), []);
 }
+
+#[test]
+fn a_skin_is_checked_at_its_smallest() {
+    let with = |zone: Value, display: Value| {
+        let mut next = json!({ "action": "next", "rect": { "x": 0.0, "y": 0.0, "width": 60.0, "height": 60.0 }, "keys": ["PageDown"] });
+        next.as_object_mut().unwrap().extend(zone.as_object().unwrap().clone());
+        let mut show = json!({ "shows": "title", "rect": { "x": 0.0, "y": 0.0, "width": 60.0, "height": 60.0 }, "color": "#ffffff", "background": "#111111" });
+        show.as_object_mut().unwrap().extend(display.as_object().unwrap().clone());
+        let mut c = serde_json::to_value(course(json!([]), json!({}))).unwrap();
+        // Shown at 0.4 of its size at least.
+        c["theme"]["player"] = json!({ "skin": { "name": "S", "art": "media/a.svg", "width": 1600.0, "height": 1000.0,
+            "screen": { "x": 200.0, "y": 100.0, "width": 1200.0, "height": 675.0 }, "zones": [next], "displays": [show] } });
+        rules(&serde_json::from_value(c).unwrap())
+    };
+    assert_eq!(with(json!({}), json!({})), []);
+    assert_eq!(with(json!({ "rect": { "x": 0.0, "y": 0.0, "width": 90.0, "height": 59.0 } }), json!({})), [Rule::TargetSize]);
+    assert_eq!(with(json!({ "keys": ["n", "Space"] }), json!({})), [Rule::CharacterKeys]);
+    assert_eq!(with(json!({}), json!({ "background": "#aaaaaa" })), [Rule::Contrast]);
+    assert_eq!(with(json!({}), json!({ "shows": "progress", "background": "#dddddd" })), [Rule::PartContrast]);
+    assert_eq!(with(json!({}), json!({ "shows": "progress", "background": "#888888" })), []);
+}
+
+#[test]
+fn text_must_be_read_through_a_skins_filter() {
+    let with = |color: &str, size: f64, filter: Value| {
+        let text = block(1, 0.0, json!({ "type": "text", "content": { "en": "<p>Hello there</p>" }, "style": { "color": color, "fontSize": size } }));
+        let mut c = serde_json::to_value(course(json!([text]), json!({}))).unwrap();
+        c["theme"]["player"] = json!({ "skin": { "name": "S", "art": "media/a.svg", "width": 1600.0, "height": 1000.0,
+            "screen": { "x": 160.0, "y": 100.0, "width": 1280.0, "height": 720.0 }, "filter": filter,
+            "zones": [{ "action": "next", "rect": { "x": 0.0, "y": 0.0, "width": 90.0, "height": 90.0 } }] } });
+        let c: Course = serde_json::from_value(c).unwrap();
+        assert!(color_problems(&c).is_empty(), "the course's own colours are fine");
+        rules(&c)
+    };
+    let shades = json!({ "shades": ["#000000", "#555555", "#aaaaaa", "#ffffff"] });
+    assert_eq!(with("#111111", 20.0, shades.clone()), []);
+    // 5.7:1 on white, and still 7.5:1 as the second shade; one more is too light.
+    assert_eq!(with("#666666", 20.0, shades), []);
+    assert_eq!(with("#666666", 20.0, json!({ "shades": ["#000000", "#aaaaaa", "#ffffff"] })), [Rule::Contrast]);
+    assert_eq!(with("#111111", 24.0, json!({ "pixels": 2.0 })), []);
+    assert_eq!(with("#111111", 23.0, json!({ "pixels": 2.0 })), [Rule::TextSize]);
+    assert_eq!(with("#666666", 20.0, json!({ "scanlines": 0.3 })), []);
+}

@@ -3,7 +3,7 @@
 //! course (or the next visit to this one) starts the way they left it. Nothing
 //! here is sent anywhere, the LMS included.
 
-use scormcraft_core::schema::{CaptionPosition, CaptionStyle, ResolvedPlayer, Widget};
+use scormcraft_core::schema::{CaptionPosition, CaptionStyle, ResolvedPlayer, SkinAction, Widget};
 use scormcraft_core::Color;
 use serde::{Deserialize, Serialize};
 
@@ -131,6 +131,9 @@ pub struct Prefs {
     pub volume: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speed: Option<f64>,
+    /// Whether a skin may change how slides look, once the learner has chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_effect: Option<bool>,
 }
 
 impl Prefs {
@@ -149,13 +152,15 @@ impl Prefs {
     pub fn for_layout(mut self, layout: &ResolvedPlayer) -> Self {
         let regions = [&layout.top, &layout.bottom, &layout.left, &layout.right, &layout.overlay];
         let has = |w: &Widget| regions.iter().any(|r| r.widgets.contains(w));
-        if !has(&Widget::Volume) {
+        // A skin that is on show has only its own controls.
+        let skin = layout.skin.as_deref();
+        if !has(&Widget::Volume) || skin.is_some_and(|s| !s.has(SkinAction::VolumeUp)) {
             self.volume = None;
         }
-        if !has(&Widget::Speed) {
+        if !has(&Widget::Speed) || skin.is_some() {
             self.speed = None;
         }
-        if !has(&Widget::Cc) {
+        if !has(&Widget::Cc) && skin.is_none() {
             self.subtitles = None;
             self.caption = CaptionPrefs::default();
         }
@@ -221,5 +226,22 @@ mod tests {
         // The usual player has volume and CC, and no speed button.
         let got = p.for_layout(&PlayerLayout::default().resolve());
         assert_eq!((got.subtitles, got.volume, got.speed), (Some(false), Some(0.5), None));
+    }
+
+    #[test]
+    fn a_skin_keeps_only_what_can_be_changed_back_on_it() {
+        let p = || Prefs { subtitles: Some(true), volume: Some(0.1), speed: Some(2.0), ..Default::default() };
+        let with = |action: &str| {
+            let rect = serde_json::json!({ "x": 0.0, "y": 0.0, "width": 9.0, "height": 9.0 });
+            let widgets = serde_json::json!([{ "type": "volume" }, { "type": "speed" }]);
+            let layout: PlayerLayout = serde_json::from_value(serde_json::json!({ "regions": { "bottom": { "widgets": widgets } },
+                "skin": { "name": "S", "art": "media/a.svg", "width": 160.0, "height": 100.0, "screen": rect, "zones": [{ "action": action, "rect": rect }] } }))
+            .unwrap();
+            let got = p().for_layout(&layout.resolve());
+            (got.subtitles, got.volume, got.speed)
+        };
+        // Subtitles have their button under the artwork.
+        assert_eq!(with("next"), (Some(true), None, None));
+        assert_eq!(with("volume-up"), (Some(true), Some(0.1), None));
     }
 }

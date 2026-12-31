@@ -6,6 +6,52 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-30
+
+Live training, and courses that look and work like your own: take a class through a course together, dress the player in your own artwork, teach software by doing it, and play courses inside your own app.
+
+### Added
+
+- **Live training** (#110). On a SCORMCraft server, take a class through a course that is shared by link: File › Export › Start a live session gives a code for learners to type at `/join`. Their slides follow yours, and you see who is here and who is done with the slide. Let them look around on their own, bring them back, take someone out, or stop others from joining. Learners who come from an LMS are asked to join, and their results still count there. `docs/live-training.md` has the details.
+- **Live quizzes** (#111). In a live session, the class answers a question together: each answer is locked once given, and a chart shows everyone how it went when the trainer shows the results. A leaderboard, with who was first, is optional. Answers count toward the course's score as ever.
+- **Group activities** (#112). In a live session, divide the class into teams that work on one slide together: a drag-and-drop, a scenario, a hotspot hunt or a question. Everyone sees what their teammates do, and a piece someone is moving is locked to them.
+- **Player skins, as a format** (#113). A course can play inside your own artwork: hot zones on it work the player, with pictures for hover and press, keys and a click sound, and displays show the title, the slide and the progress in a font of your own. Every hot zone is a real button with a name. On a small screen the standard player takes over, and every export carries the skin. `docs/player-skins.md` has the format.
+- **Skin picker and hot-zone editor** (#115). File › Player › Skin: start from a picture of your own or open a skin file, drag the screen, the hot zones and the displays onto it, choose what each does and its keys, and try the course in it. A skin can be saved as a file for other courses.
+- **Pocket, a built-in player skin** (#116). An original handheld console from the 90s: a D-pad for back and next, A to submit, B to go back, Start for the menu, and a screen in four greens. It is on File › Player.
+- **Player skins with an AI assistant** (#117). Ask for "a player that looks like a 90s handheld": the assistant draws the artwork, writes the skin, sees it with the course inside, and gets the same checks as a skin made by hand. New tools: `skins_list`, `skin_apply`, `skin_check` and `skin_picture`.
+- **Courses inside your own app** (#118). `sdk/embed` is a small JavaScript package that opens a course in a dialog, on a page or full screen, in any web app and with no LMS. The app keeps the learner's place and gets the result: score, passed, right at the first try, retake. `crates/embed` is for Rust back ends.
+- **SCORM packages from other tools without an LMS** (#119). The same package plays SCORM 1.2 and 2004 packages from Storyline, Rise and others, also ones in several parts.
+- **Greet the learner by name** (#358). More › Variables › Add learner's name gives a course the learner's name and first name from the LMS: write `%Learner.FirstName%` in a text, or test it in a trigger. It works with SCORM, xAPI, cmi5, LTI and the embed package. Where there is no name, words of your own show instead.
+- **JavaScript** (#359). For what triggers can't do: More › JavaScript holds functions for the whole course and a script for each slide, and triggers have the action Run JavaScript. Scripts read and set variables, show and hide objects and layers, and go to slides; Storyline's `GetPlayer().GetVar` and `SetVar` work too. They run in a sandbox, away from the page, the LMS and the internet, so a course from someone else stays safe to open. `docs/javascript.md` has the calls.
+- **A way to Adobe Captivate** (#362). Captivate's own project format isn't published, so there is no file SCORMCraft could write reliably; the PowerPoint export is the way in, and the export page now says so. `docs/captivate.md` has the steps and what to expect.
+- **360° pictures and video** (#360). Turn on "A 360° picture, to look around in" for a picture or a video file: the learner looks around by dragging, with the keyboard or with buttons, and comes closer. Set where they start, and pin markers, hotspots or anything else on the slide to a place in the picture: it turns along, and its triggers work as ever. PowerPoint, print and pages that can't show the view get the flat picture.
+- **Software simulations** (#361). Insert a question slide › Software simulation: teach a program with pictures of it. In the Mac app, record the screen or one window while you do the task, and get a picture for each click; everywhere, add screenshots of your own. Mark where to click, write what to do, and paint over what is private. It becomes a demo to watch, a try that helps after a wrong click, a scored test, or all three, as ordinary slides that you can edit. The Mac app now needs macOS 12.3.
+- **Hotspot questions made with a slide's own hotspots** are now answered by clicking them. Before, the player never marked them.
+- **Screen filters for player skins** (#114). The slide on a skin's screen can look as on an old display: a few shades only, such as four greens, big pixels, or scanlines. The course doesn't change, questions beside the slide stay clear, and learners can turn it off. The accessibility check finds text that can't be read through the filter.
+- **Export to PowerPoint** (#341). File › Export makes a `.pptx` to go on with in PowerPoint: text stays text, and pictures, shapes, sound, video, speaker notes, links, transitions and animations come along, with each scene as a section. A layer becomes a hidden slide that its button goes to. Questions become text, and variables and triggers other than clicks are left out; a list says what changed.
+- **Export to Articulate Storyline, as an experiment** (#341). File › Export makes a `.story` project with the course's scenes, slides, layers, states, timing, variables and most triggers. Articulate doesn't publish the format, so it is written after files that Storyline saved, and has **not been opened in Storyline yet**: if you have it, please tell us how it goes in #341. Questions become text, and videos have to be put in again. The command line and AI assistants can make both (`pptx`, `story`).
+- **Subtitles from a recording** (#332). In the Voiceover panel, Make subtitles from the recording listens to the narration and writes down what is said, with the times, in the narration's language; for a video on a slide it is in the video's settings. It runs on your own computer with Whisper, after a download you ask for (73 MB for the fast one, 224 MB for the one with fewer mistakes). You see how far it is and can cancel, it asks before replacing subtitles, and Undo brings the old ones back. A server offers it once it has a model: `scormcraft listener <folder>`. Check the words: it can mishear.
+- **SCORMCraft on Intel Macs** (#331). The Mac app is now one app for Apple silicon and Intel, voices and subtitles included (they need macOS 13.4 or later on Intel). Copies already installed update as before. The download is bigger, since it holds both.
+- **AppImage managers can update SCORMCraft** (#339). The AppImage says its version and where updates are, and each release has a `.zsync` file, so AppManager, AppImageUpdate and others find a new version and fetch only what changed. The app's own updates work as before.
+- **Skill cards** (#120). New skill cards, above your courses, starts a short lesson in a phone's shape: a hook, a few cards and a quiz that explains each answer. A lesson can also be written as JSON and imported; `docs/skill-cards.md` has the format.
+- **Export for your own app** (#120). File › Export › For your own app makes a zip with the course, the scripts that open it in a dialog in your web app, and a page to try it. `openCourse` has a `size`, for a dialog in a phone's shape.
+- **A course back from a package published with Storyline** (#99). When the `.story` file is gone, import the published package: slides, text, pictures, shapes, layers, triggers, variables, and true or false and multiple-choice questions with their feedback are rebuilt to edit. Before, only its pictures and sound were kept. What can't be brought over is listed; the `.story` file still gives more.
+- **Subtitles for a video on a slide** can be brought in from an `.srt` or `.vtt` file, one for each language.
+- **Help › About thanks the sponsors**, who pay for the code signing of all the Craft apps: Alvaro Celis, Clark Wray, Endi Rabbit, yangtzu520, Evan Witek, and those who'd rather stay private. Thank you!
+
+### Fixed
+
+- **Importing subtitles no longer loses short ones.** Words left with almost no time, because the subtitle before runs into them, join it instead of disappearing.
+- **A slide's own settings for the Next, Previous and Submit buttons work.** The studio kept them, but the player showed the buttons anyway.
+- **`&`, `<` and `>` in WebVTT captions come in and go out as they should** (#345, thanks to LauraGPT). `R&amp;D` in a file showed as written instead of as `R&D`.
+- **Importing a zip that only holds other courses says what to do.** For a zip with Storyline, PowerPoint or package files inside, the message is now to unzip it and import them one at a time.
+- **Storyline import: a circle with text in it stays round.** It came in as a square. A slide with a background colour of its own keeps it, too.
+- **PowerPoint import: objects that fly out keep that animation.** It was skipped.
+
+### Security
+
+- **Hardening** of the new features before their first release: live sessions, JavaScript in courses, player skins, courses inside other apps, subtitles from a recording, and the import of published Storyline courses.
+
 ## [0.3.0] - 2026-12-25
 
 Ready for your LMS, and for your team: courses open from a link in your LMS, with grades sent back, cmi5 and Common Cartridge exports, and several people editing one course at once.

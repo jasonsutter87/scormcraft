@@ -33,6 +33,9 @@
 //!   there too (`scormcraft voices <folder>` downloads it all); other
 //!   languages need `espeak-ng` installed (or set
 //!   `SCORMCRAFT_ESPEAK` to its path)
+//! - `SCORMCRAFT_WHISPER_DIR` folder with a Whisper model, which makes
+//!   subtitles from a recording (`scormcraft listener <folder>` downloads it);
+//!   without it the studio doesn't offer that
 //! - `SCORMCRAFT_PLAYER_DIR`  built player (`apps/player-web`, built with
 //!   `dx build --platform web --profile player`) that SCORM exports ship;
 //!   without it the export endpoint answers `503`
@@ -141,6 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         studio_dir: std::env::var("SCORMCRAFT_STUDIO_DIR").ok().map(Into::into),
         trust_proxy: env("SCORMCRAFT_TRUST_PROXY", "0") == "1",
         kokoro_dir: std::env::var("SCORMCRAFT_KOKORO_DIR").ok().filter(|d| !d.is_empty()).map(Into::into),
+        whisper_dir: std::env::var("SCORMCRAFT_WHISPER_DIR").ok().filter(|d| !d.is_empty()).map(Into::into),
         player_dir: std::env::var("SCORMCRAFT_PLAYER_DIR").ok().filter(|d| !d.is_empty()).map(Into::into),
         public_url,
         mail,

@@ -158,7 +158,7 @@ pub async fn delete(State(s): State<AppState>, authed: Authed, Path((tenant, id)
 
 fn pack_error(e: PackError) -> ApiError {
     match e {
-        PackError::NotAZip(_) | PackError::UnsafePath(_) | PackError::NoManifest => ApiError::Malformed(e.to_string()),
+        PackError::NotAZip(_) | PackError::UnsafePath(_) | PackError::NoManifest(_) => ApiError::Malformed(e.to_string()),
         PackError::Limit(_) => ApiError::PayloadTooLarge(e.to_string()),
         other => ApiError::Invalid(other.issues()),
     }

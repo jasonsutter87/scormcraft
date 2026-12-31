@@ -33,6 +33,16 @@ pub fn Subtitles(cues: Vec<CaptionCue>, duration: f64, peaks: Peaks) -> Element 
     let has_script = !vo.script.read().trim().is_empty();
 
     let (l1, l2, l3) = (locale.clone(), locale.clone(), locale.clone());
+    let slide_audio = doc.current_slide().and_then(|s| s.base.audio);
+    // Only a recording in this language says these subtitles.
+    let own = slide_audio.as_ref().and_then(|a| a.src.get(&locale)).map(|src| super::media_url(doc, src));
+    let l4 = locale.clone();
+    let heard = move |heard: Vec<CaptionCue>| {
+        doc.seal();
+        edit_cues(doc, &l4, "cue.listen", |cues| *cues = heard);
+        doc.seal();
+        vo.chosen.set(None);
+    };
     let fit_peaks = peaks.clone();
     let fit = move |_| {
         let fitted = model::fit_script(&vo.script.peek(), &fit_peaks);
@@ -79,8 +89,11 @@ pub fn Subtitles(cues: Vec<CaptionCue>, duration: f64, peaks: Peaks) -> Element 
                 onclick: move |_| { edit_cues(doc, &l3, "cue.clear", |cues| cues.clear()); doc.seal(); vo.chosen.set(None); },
                 {tr("Clear")} }
         }
+        if let Some(url) = own {
+            super::MakeSubtitles { key: "{url} {locale}", url, language: "{locale}", existing: count > 0, on_cues: heard }
+        }
         if cues.is_empty() {
-            p { class: "vo-subs-empty", {tr("No subtitles yet. Highlight part of the waveform and press Add subtitle, or make them from the script.")} }
+            p { class: "vo-subs-empty", {tr("No subtitles yet. Highlight part of the waveform and press Add subtitle, or make them from the recording or the script.")} }
         } else {
             ol { class: "vo-subs",
                 for (i, c) in cues.into_iter().enumerate() {

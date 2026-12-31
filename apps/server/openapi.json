@@ -1644,16 +1644,6 @@
             }
           },
           "413": {
-            "description": "The course's files add up to more than the server will package (payload_too_large).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
             "description": "The course's questions are too much for a Common Cartridge (payload_too_large).",
             "content": {
               "application/json": {
@@ -1664,7 +1654,7 @@
             }
           },
           "422": {
-            "description": "format is missing or is not scorm12, scorm2004, xapi or web (invalid).",
+            "description": "format is missing or is not one of those listed (invalid).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1717,7 +1707,7 @@
             "name": "format",
             "in": "query",
             "required": true,
-            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), xapi (an xAPI package with tincan.xml; the player reports to the Learning Record Store the LMS launches it with), cmi5 (a cmi5 package with cmi5.xml), imscc (an IMS Common Cartridge 1.1: the course as pages and quizzes of the LMS's own, without the player; the file ends in .imscc), or web (a website for any web host: the same package without imsmanifest.xml, nothing tracked)",
+            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), xapi (an xAPI package with tincan.xml; the player reports to the Learning Record Store the LMS launches it with), cmi5 (a cmi5 package with cmi5.xml), imscc (an IMS Common Cartridge 1.1: the course as pages and quizzes of the LMS's own, without the player; the file ends in .imscc), web (a website for any web host: the same package without imsmanifest.xml, nothing tracked), or embed (for inside another web app: the SCORM 2004 package in a folder, with the page and scripts of sdk/embed and an example)",
             "schema": {
               "type": "string",
               "enum": [
@@ -1726,7 +1716,8 @@
                 "xapi",
                 "cmi5",
                 "imscc",
-                "web"
+                "web",
+                "embed"
               ]
             }
           }
@@ -2319,6 +2310,97 @@
           },
           "404": {
             "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant}/courses/{course}/session": {
+      "post": {
+        "summary": "Start a live session of a course",
+        "description": "The course must be shared by link. Learners type the code at /join, or open `path`; their players follow the slide of whoever has `trainerPath` open. Whoever started one already is told that one again. A session ends when the trainer ends it, after half an hour without a trainer, or after 12 hours, and nothing of it is kept.",
+        "tags": [
+          "courses"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no course player installed (unavailable).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4336,6 +4418,207 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/GenerateVoiceoverRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/voiceover/listen": {
+      "get": {
+        "summary": "Whether the server can make subtitles from a recording. available is false when it has no speech recognition model (Whisper).",
+        "tags": [
+          "voiceover"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListenInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Write down what is said in up to 30 seconds of a recording, with the times. Send a longer one in parts: each answer says how far it got (untilMs), which is where the next part starts. Nothing is kept.",
+        "tags": [
+          "voiceover"
+        ],
+        "responses": {
+          "200": {
+            "description": "What was heard",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "More than 30 seconds of sound (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is empty or not 16-bit samples (invalid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many parts of recordings from this user (rate_limited); the Retry-After header says how long to wait.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no speech recognition model (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "description": "The language spoken, such as en or pt-BR. Found out if left out.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Nothing comes after this part, so a line cut off at its end counts.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "16-bit little-endian samples, one channel, 16 000 a second; at most 960 000 bytes.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
           }
@@ -6653,6 +6936,37 @@
           "gender"
         ]
       },
+      "ListenInfo": {
+        "type": "object",
+        "required": [
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ListenResponse": {
+        "type": "object",
+        "required": [
+          "lines",
+          "untilMs"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoiceoverSentence"
+            }
+          },
+          "untilMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How far it got, in ms: the next part starts here."
+          }
+        }
+      },
       "VoicesResponse": {
         "type": "object",
         "properties": {
@@ -7503,6 +7817,28 @@
         },
         "required": [
           "publication"
+        ]
+      },
+      "SessionInfo": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Six letters and digits for learners to type at /join."
+          },
+          "path": {
+            "type": "string",
+            "description": "The learners' page on this server."
+          },
+          "trainerPath": {
+            "type": "string",
+            "description": "The trainer's page. Whoever has this address leads the session."
+          }
+        },
+        "required": [
+          "code",
+          "path",
+          "trainerPath"
         ]
       },
       "PublicationInfo": {

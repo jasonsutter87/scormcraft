@@ -23,6 +23,8 @@ pub const API_PREFIX: &str = "/api/v1";
 /// Response header carrying the id that appears in the server's logs for the
 /// request. Quote it when reporting a problem.
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
+/// On an export for another tool: what it couldn't carry over, as a JSON list of texts.
+pub const EXPORT_NOTES_HEADER: &str = "x-scormcraft-export-notes";
 
 /// Default and largest page size of list endpoints.
 pub const DEFAULT_PAGE_SIZE: usize = 50;
@@ -381,12 +383,51 @@ pub struct VoiceoverResponse {
     pub sentences: Vec<VoiceoverSentence>,
 }
 
+/// Whether the server can write down what is said in a recording.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenInfo {
+    pub available: bool,
+}
+
+/// Samples a second in the sound sent to be listened to: 16-bit, one channel.
+pub const LISTEN_RATE: u32 = 16_000;
+/// Most seconds of sound in one request. A longer recording is sent in parts.
+pub const LISTEN_SECONDS: u32 = 30;
+
+/// What was heard in one part of a recording, in ms from the part's start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenResponse {
+    pub lines: Vec<VoiceoverSentence>,
+    /// How far it got: the next part starts here.
+    pub until_ms: u64,
+}
+
 // ---------------------------------------------------------------------------
 // Review
 // ---------------------------------------------------------------------------
 
 /// Where anyone takes a course shared by link: this, the token, then `/`.
 pub const PLAY_PATH: &str = "/play/";
+
+/// The page a course's JavaScript runs in while the studio previews it
+/// (`scormcraft_core::SCRIPT_FRAME`).
+pub const SCRIPT_FRAME_PATH: &str = "/script-frame";
+/// Where a learner types the code of a live session.
+pub const JOIN_PATH: &str = "/join";
+
+/// A live session, as whoever started it is told.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    /// What learners type at [`JOIN_PATH`].
+    pub code: String,
+    /// The learners' page, relative to the server.
+    pub path: String,
+    /// The trainer's page. Whoever has this address leads the session.
+    pub trainer_path: String,
+}
 
 /// Publish a course at its address.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

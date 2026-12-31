@@ -1272,10 +1272,19 @@ async fn every_response_carries_security_headers() {
     let csp = page.headers["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("script-src 'self' 'wasm-unsafe-eval' 'sha256-71QSeJao7s9f8QkiGAobKfw51kYcHKHfLxA3M+VbI04=';"), "{csp}");
     assert!(csp.contains("frame-ancestors 'none'") && csp.contains("object-src 'none'"), "{csp}");
-    assert!(csp.contains("frame-src https://www.youtube-nocookie.com https://player.vimeo.com"), "{csp}");
+    assert!(csp.contains("frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com"), "{csp}");
     assert!(!csp.contains("'unsafe-eval'"), "{csp}");
     let script_src = csp.split(';').find(|d| d.trim().starts_with("script-src")).unwrap();
     assert!(!script_src.contains("'unsafe-inline'"), "{csp}");
+
+    // The page a course's JavaScript runs in: no origin, no network, and
+    // framed by the studio alone.
+    let scripts = c.send(Request::get("/script-frame").body(Body::empty()).unwrap()).await;
+    let csp = scripts.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.starts_with("sandbox allow-scripts; default-src 'none';"), "{csp}");
+    assert!(!csp.contains("allow-same-origin") && !csp.contains("connect-src"), "{csp}");
+    assert!(csp.contains("frame-ancestors 'self'"), "{csp}");
+    assert_eq!(scripts.headers["x-frame-options"], "SAMEORIGIN");
 
     // Downloads keep their own sandbox policy.
     let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=a.svg"), &token, Some("image/svg+xml"), "<svg/>")).await;
@@ -1354,6 +1363,58 @@ async fn a_viewer_cannot_generate_a_voiceover() {
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     // Viewers can still see which voices exist.
     assert_eq!(c.get(&format!("/api/v1/tenants/{t}/voiceover/voices"), &viewer).await.status, StatusCode::OK);
+}
+
+/// A Whisper model for the tests that listen: `SCORMCRAFT_WHISPER_DIR`.
+fn whisper_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("SCORMCRAFT_WHISPER_DIR").map(std::path::PathBuf::from);
+    if dir.is_none() {
+        eprintln!("skipped: SCORMCRAFT_WHISPER_DIR isn't set");
+    }
+    dir
+}
+
+#[tokio::test]
+async fn listening_needs_a_model_a_seat_and_sound() {
+    let empty = tempfile::tempdir().unwrap();
+    let c = Client::with(Config { whisper_dir: Some(empty.path().into()), ..Config::default() }).await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    let uri = format!("/api/v1/tenants/{t}/voiceover/listen");
+    assert_eq!(c.get(&uri, &owner).await.body, json!({ "available": false }));
+    let send = |token: &str, body: Vec<u8>| c.send(authed("POST", &uri, token, Some("application/octet-stream"), body));
+
+    let r = send(&owner, vec![0; 3200]).await;
+    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("unavailable")));
+    for bad in [vec![], vec![0; 3]] {
+        assert!(send(&owner, bad).await.status.is_client_error());
+    }
+    assert_eq!(send(&owner, vec![0; 960_002]).await.status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
+    assert!(!send(&viewer, vec![0; 3200]).await.status.is_success(), "someone else's organisation");
+    join(&c, &owner, &t, "val@example.com", "viewer", &viewer).await;
+    assert_eq!(send(&viewer, vec![0; 3200]).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(c.json("POST", &uri, None, json!({})).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn silence_has_no_lines() {
+    let Some(dir) = whisper_dir() else { return };
+    let c = Client::with(Config { whisper_dir: Some(dir), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let uri = format!("/api/v1/tenants/{t}/voiceover/listen");
+    assert_eq!(c.get(&uri, &token).await.body, json!({ "available": true }));
+    let r = c.send(authed("POST", &format!("{uri}?language=en&last=true"), &token, Some("application/octet-stream"), vec![0; 32_000])).await;
+    assert_eq!((r.status, r.body), (StatusCode::OK, json!({ "lines": [], "untilMs": 1000 })));
+
+    // Two of one author's at a time: the rest are sent away, and one whose
+    // author left still counts until it is done.
+    let part = || c.send(authed("POST", &format!("{uri}?language=en&last=true"), &token, Some("application/octet-stream"), vec![0; 32_000]));
+    let left = tokio::time::timeout(std::time::Duration::from_millis(1), part()).await;
+    assert!(left.is_err(), "it takes longer than that");
+    let (a, b, d) = tokio::join!(part(), part(), part());
+    let busy = [a, b, d].iter().filter(|r| r.status == StatusCode::TOO_MANY_REQUESTS).count();
+    assert!(busy >= 1, "{busy}");
 }
 
 #[tokio::test]
@@ -1481,6 +1542,29 @@ async fn exports_a_course_as_a_scorm_package_that_imports_back() {
         assert_eq!(imported.assets.len(), 1);
         assert_eq!(imported.assets[0].bytes, b"RIFF....WAVE");
     }
+}
+
+#[tokio::test]
+async fn a_project_for_another_tool_needs_no_player() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let mut body = course();
+    body["scenes"][0]["slides"][0]["layers"] = json!([{ "id": id(77), "name": "More", "blocks": [] }]);
+    assert_eq!(c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), body).await.status, StatusCode::CREATED);
+    let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
+
+    let r = c.get(&format!("{uri}?format=pptx"), &token).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.headers["content-disposition"], "attachment; filename=\"Safety-101.pptx\"");
+    assert_eq!(r.headers["content-type"], "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    let notes: Vec<String> = serde_json::from_slice(r.headers[scormcraft_api::EXPORT_NOTES_HEADER].as_bytes()).unwrap();
+    assert!(notes.iter().any(|n| n.starts_with("Layers became hidden slides")), "{notes:?}");
+    assert!(scormcraft_pptx::import(&r.bytes).is_ok());
+
+    let r = c.get(&format!("{uri}?format=story"), &token).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.headers["content-disposition"], "attachment; filename=\"Safety-101.story\"");
+    assert_eq!(scormcraft_story::import(&r.bytes).unwrap().course.slides().count(), 1);
 }
 
 #[tokio::test]

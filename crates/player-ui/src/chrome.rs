@@ -2,7 +2,7 @@
 
 use crate::i18n::tr;
 use dioxus::prelude::*;
-use scormcraft_core::schema::{LocalizedString, ProgressStyle, RegionName, Widget};
+use scormcraft_core::schema::{LocalizedString, ProgressStyle, RegionName, SlideNavigation, Widget};
 use scormcraft_core::MediaSrc;
 use scormcraft_player::Input;
 use scormcraft_render::css::{Assets, BaseUrl};
@@ -146,7 +146,7 @@ fn BadgeView() -> Element {
 }
 
 /// Slides visited, slides in all, and the share visited as a percentage.
-fn progress(ctl: &Ctl) -> (usize, usize, f64) {
+pub(crate) fn progress(ctl: &Ctl) -> (usize, usize, f64) {
     let engine = ctl.engine.read();
     let total = engine.course().slides().count().max(1);
     let visited = engine.state().visited.len().min(total);
@@ -191,13 +191,17 @@ fn ProgressView(style: ProgressStyle, label: bool) -> Element {
     }
 }
 
+/// Which slide the learner is on, counted from 1, and how many there are.
+pub(crate) fn position(ctl: &Ctl) -> (usize, usize) {
+    let engine = ctl.engine.read();
+    let total = engine.course().slides().count().max(1);
+    ((engine.state().position + 1).min(total), total)
+}
+
 #[component]
 fn CounterView() -> Element {
     let ctl = use_context::<Ctl>();
-    let engine = ctl.engine.read();
-    let total = engine.course().slides().count().max(1);
-    let at = (engine.state().position + 1).min(total);
-    drop(engine);
+    let (at, total) = position(&ctl);
     rsx! { span { class: "scormcraft-counter", "aria-label": trf!("Slide {at} of {total}", at = at, total = total), "{at} / {total}" } }
 }
 
@@ -246,9 +250,19 @@ fn PanelButton(panel: Panel) -> Element {
     }
 }
 
+/// Whether the slide's author took a button off it. Who leads a class keeps
+/// it: they go on for everyone.
+fn hidden(ctl: &Ctl, button: impl Fn(&SlideNavigation) -> Option<bool>) -> bool {
+    let engine = ctl.engine.read();
+    !engine.leads() && engine.current_slide().base.navigation.as_ref().and_then(button) == Some(false)
+}
+
 #[component]
 fn NavButton(next: bool, label: Option<LocalizedString>) -> Element {
     let ctl = use_context::<Ctl>();
+    if hidden(&ctl, |n| if next { n.show_next } else { n.show_prev }) {
+        return rsx! {};
+    }
     let text = label_of(&ctl, &label, if next { tr("Next") } else { tr("Back") });
     if next {
         rsx! {
@@ -273,7 +287,7 @@ fn NavButton(next: bool, label: Option<LocalizedString>) -> Element {
 fn SubmitButton(label: Option<LocalizedString>) -> Element {
     let ctl = use_context::<Ctl>();
     // Nothing to submit on a slide without questions.
-    if ctl.engine.read().slide_questions().is_empty() {
+    if hidden(&ctl, |n| n.show_submit) || ctl.engine.read().slide_questions().is_empty() {
         return rsx! {};
     }
     // The chrome's own label, else the theme's, else "Submit".
@@ -297,13 +311,25 @@ fn ExitButton(label: Option<LocalizedString>) -> Element {
     }
 }
 
+/// Stop the slide, let it go on, or play it again once it has ended.
+pub(crate) fn play_or_pause(ctl: Ctl) {
+    let (playing, ended) = {
+        let engine = ctl.engine.peek();
+        (engine.narration_running(), engine.state().ended)
+    };
+    ctl.send(match (ended, playing) {
+        (true, _) => Input::Replay,
+        (_, true) => Input::Pause,
+        _ => Input::Resume,
+    });
+}
+
 #[component]
 fn PlayPauseButton() -> Element {
     let ctl = use_context::<Ctl>();
     let engine = ctl.engine.read();
     // The slide is running unless something has stopped its clock.
     let playing = engine.narration_running();
-    let ended = engine.state().ended;
     drop(engine);
     let label = if playing { tr("Pause") } else { tr("Play") };
     rsx! {
@@ -311,13 +337,7 @@ fn PlayPauseButton() -> Element {
             r#type: "button",
             class: "scormcraft-round scormcraft-play",
             "aria-label": "{label}",
-            onclick: move |_| {
-                if ended {
-                    ctl.send(Input::Replay);
-                } else {
-                    ctl.send(if playing { Input::Pause } else { Input::Resume });
-                }
-            },
+            onclick: move |_| play_or_pause(ctl),
             if playing {
                 PauseIcon {}
             } else {
@@ -375,7 +395,7 @@ fn VolumeControl() -> Element {
 
 /// The languages the course is in, each by its own name.
 #[component]
-fn LanguagePicker() -> Element {
+pub(crate) fn LanguagePicker() -> Element {
     let ctl = use_context::<Ctl>();
     let languages = use_context::<Languages>();
     let now = languages.now.read().clone();

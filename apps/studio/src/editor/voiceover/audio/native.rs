@@ -26,7 +26,9 @@ fn samples(bytes: Vec<u8>) -> Result<(Vec<f32>, u32), String> {
     let stream = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
     let probed = symphonia::default::get_probe().format(&Hint::new(), stream, &FormatOptions::default(), &MetadataOptions::default()).map_err(unreadable)?;
     let mut format = probed.format;
-    let track = format.default_track().ok_or(tr("The recording has no audio"))?;
+    // A video's first track is its picture.
+    let sound = |t: &&symphonia::core::formats::Track| symphonia::default::get_codecs().get_codec(t.codec_params.codec).is_some();
+    let track = format.tracks().iter().find(sound).ok_or(tr("The recording has no audio"))?;
     let track_id = track.id;
     let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(unreadable)?;
     let mut rate = track.codec_params.sample_rate.unwrap_or(44_100);
@@ -53,11 +55,21 @@ fn samples(bytes: Vec<u8>) -> Result<(Vec<f32>, u32), String> {
 
 /// Fetch a recording the server holds and decode it.
 pub async fn fetch_and_decode(url: &str) -> Result<Peaks, String> {
+    decode(&fetch(url).await?).await
+}
+
+/// Fetch a recording, or a video, and decode its sound.
+pub async fn fetch_samples(url: &str) -> Result<(Vec<f32>, f32), String> {
+    let (mono, rate) = samples(fetch(url).await?)?;
+    Ok((mono, rate as f32))
+}
+
+async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     let res = crate::http::send(crate::http::Req::new("GET", url)).await?;
     if !(200..300).contains(&res.status) {
         return Err(trf!("The recording couldn't be loaded (HTTP {status})", status = res.status));
     }
-    decode(&res.body).await
+    Ok(res.body)
 }
 
 /// Plays one recording. Times are in ms.

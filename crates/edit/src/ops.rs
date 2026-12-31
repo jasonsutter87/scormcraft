@@ -56,6 +56,8 @@ pub enum Op {
     /// Swap the question pools whole (used to repair them after a removal).
     SetQuestionPools { pools: Vec<QuestionPool> },
     SetPlayer { player: Option<PlayerConfig> },
+    /// The course's own JavaScript.
+    SetScript { script: Option<String> },
     /// The course's accessibility settings (`None`: SCORMCraft's defaults).
     SetA11y { a11y: Option<A11yConfig> },
     /// Everything at once, as when an earlier version is restored. The
@@ -112,6 +114,7 @@ fn apply_with(course: &mut Course, op: Op, ids: &mut Ids) -> Result<Op> {
         Op::ReplaceBlock { block } => replace_block(course, block, ids),
         // Course settings are swapped whole; the old value is the inverse.
         Op::SetMetadata { metadata } => Ok(Op::SetMetadata { metadata: std::mem::replace(&mut course.metadata, metadata) }),
+        Op::SetScript { script } => Ok(Op::SetScript { script: std::mem::replace(&mut course.script, script) }),
         Op::SetTheme { theme } => Ok(Op::SetTheme { theme: std::mem::replace(&mut course.theme, theme) }),
         Op::SetFonts { fonts } => Ok(Op::SetFonts { fonts: std::mem::replace(&mut course.fonts, fonts) }),
         Op::SetStageSize { size } => Ok(Op::SetStageSize { size: std::mem::replace(&mut course.stage_size, size) }),

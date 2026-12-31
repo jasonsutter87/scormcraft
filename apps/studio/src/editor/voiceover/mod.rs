@@ -8,7 +8,10 @@
 
 mod audio;
 pub use audio::save_text;
+mod listen;
+pub use listen::MakeSubtitles;
 mod model;
+pub use model::{parse_subtitles, to_vtt};
 mod peaks;
 mod source;
 mod subtitles;

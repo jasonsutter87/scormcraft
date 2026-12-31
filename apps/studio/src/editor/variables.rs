@@ -9,7 +9,7 @@ use scormcraft_core::Id;
 use scormcraft_edit::Op;
 
 use super::triggers::{
-    check_name, default_for, delete_ops, missing_score_variables, new_variable, places_of, type_name, usage_of, Opt, Select, Usage, ValueField,
+    check_name, default_for, delete_ops, missing_learner_variables, missing_score_variables, new_variable, places_of, type_name, usage_of, Opt, Select, Usage, ValueField,
 };
 use super::a11y;
 use super::ui::Ui;
@@ -88,6 +88,17 @@ pub fn VariablesDialog(on_close: EventHandler<()>) -> Element {
         doc.seal();
     };
 
+    let unnamed = tr("Learner");
+    let names = missing_learner_variables(&course.variables, unnamed);
+    let no_names_room = rows.len() + names.len() > MAX_VARIABLES;
+    let has_names = names.is_empty();
+    let add_names = move |_| {
+        let mut variables = doc.course.peek().variables.clone();
+        variables.extend(missing_learner_variables(&variables, unnamed));
+        doc.edit(Op::SetVariables { variables }, None);
+        doc.seal();
+    };
+
     rsx! {
         div { class: "dialog-backdrop",
             div {
@@ -130,6 +141,16 @@ pub fn VariablesDialog(on_close: EventHandler<()>) -> Element {
                             title: tr("The score, the pass mark and the points, kept up to date while the course plays. Triggers can test them."),
                             onclick: add_scores,
                             {tr("+ Add quiz score")}
+                        }
+                    }
+                    if !has_names {
+                        button {
+                            r#type: "button",
+                            class: "studio-button ghost",
+                            disabled: no_names_room,
+                            title: tr("The learner's name and first name, as the LMS has them. Show them in a text, or test them in a trigger."),
+                            onclick: add_names,
+                            {tr("+ Add learner's name")}
                         }
                     }
                 }
@@ -247,9 +268,20 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                     },
                 }
             }
+            if var.learner().is_some() {
+                ValueField {
+                    label: tr("When there is no name"),
+                    kind: var.kind,
+                    value: var.default_value.clone(),
+                    on_change: {
+                        let id = id.clone();
+                        move |value: ScalarValue| patch_variable(doc, &id, "default", |v| v.default_value = value)
+                    },
+                }
+            }
             div { class: "variable-use",
                 if locked {
-                    span { class: "trigger-badge", {tr("System: set by the course")} }
+                    span { class: "trigger-badge", if var.learner().is_some() { {tr("System: set by the LMS")} } else { {tr("System: set by the course")} } }
                 }
                 if used {
                     button {
@@ -264,7 +296,7 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                 } else if !locked {
                     span { class: "studio-muted", {tr("Not used")} }
                 }
-                if !locked || var.score().is_some() {
+                if !locked || var.is_managed() {
                     button {
                         r#type: "button",
                         class: "studio-icon-button",
@@ -277,6 +309,9 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                         "✕"
                     }
                 }
+            }
+            if var.learner().is_some() {
+                p { class: "studio-muted variable-note", {trf!("Type %{name}% in a text to show it. It comes from the LMS; elsewhere, and in the preview, the words above show.", name = var.name)} }
             }
             if showing() && used {
                 ul { class: "variable-places", "aria-label": trf!("Where {name} is used", name = var.name),

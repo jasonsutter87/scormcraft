@@ -84,6 +84,7 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
             ui.masters_dialog.set(true);
         }
         Cmd::Variables => ui.variables_dialog.set(true),
+        Cmd::Scripts => ui.scripts_dialog.set(true),
         Cmd::AllTriggers => ui.trigger_list.set(true),
         Cmd::Voiceover => ui.voiceover.set(true),
         Cmd::InsertText => actions::insert_block(doc, actions::new_text(&locale, "<p>New text</p>", actions::TEXT_FONT_SIZE), actions::TEXT_SIZE),
@@ -99,6 +100,7 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
         Cmd::WrapSelection(layout) => actions::wrap_selection(doc, layout),
         Cmd::QuestionPool => ui.pool_dialog.set(true),
         Cmd::QuestionFile => ui.question_file.set(true),
+        Cmd::Simulation => ui.simulation.set(true),
         Cmd::Preview => {
             ui.preview_from.set(Some(doc.slide.peek().clone()));
             doc.previewing.set(true);

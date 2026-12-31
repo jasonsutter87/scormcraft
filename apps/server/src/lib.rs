@@ -9,6 +9,7 @@ mod export;
 mod import;
 mod headers;
 mod limit;
+mod listen;
 mod local;
 mod live;
 mod lti;
@@ -25,6 +26,7 @@ mod review_file;
 mod review_report;
 mod workflow;
 mod serve;
+mod session;
 mod themes;
 mod voiceover;
 
@@ -98,6 +100,10 @@ pub struct Config {
     /// `tokenizer.json`, `voices/`). Without it the voiceover endpoints
     /// answer `503`. The model is loaded on first use, not at startup.
     pub kokoro_dir: Option<std::path::PathBuf>,
+    /// Where the Whisper models are, which make subtitles from a recording:
+    /// the folder of one, or one holding `small` or `base`. Without it the
+    /// listen endpoint answers `503`.
+    pub whisper_dir: Option<std::path::PathBuf>,
     /// The built player (`apps/player-web`), which LMS exports ship. Without
     /// it the export endpoint answers `503`. Read on each export.
     pub player_dir: Option<std::path::PathBuf>,
@@ -130,6 +136,7 @@ impl Default for Config {
             limits: Limits::default(),
             trust_proxy: false,
             kokoro_dir: None,
+            whisper_dir: None,
             player_dir: None,
             desktop: false,
             public_url: "http://127.0.0.1:8080".into(),
@@ -146,6 +153,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub limits: Arc<limit::Limiters>,
     voiceover: Arc<voiceover::Voiceover>,
+    listener: Arc<listen::Listener>,
     mailer: Arc<mail::Mailer>,
     /// Held while a closed server decides whether a sign-up is the first
     /// account or an invited one, so two at once can't both be the first.
@@ -161,6 +169,8 @@ pub struct AppState {
     lms_keys: Arc<lti::Keys>,
     /// Who has which course open.
     live: Arc<live::Hub>,
+    /// The live sessions that are on.
+    sessions: Arc<session::Sessions>,
     /// Held while a key to sign with for an LMS is made, so it is made once.
     lti_key_gate: Arc<tokio::sync::Mutex<()>>,
     /// Told when a learner may have a grade to send.
@@ -175,6 +185,7 @@ impl AppState {
         db.set_storage_quota(config.storage_quota_bytes);
         db.set_retention(config.retention);
         let voiceover = Arc::new(voiceover::Voiceover::new(config.kokoro_dir.clone()));
+        let listener = Arc::new(listen::Listener::new(config.whisper_dir.clone()));
         let mailer = Arc::new(mail::Mailer::new(&config.mail));
         Self {
             assets: Assets::new(db.clone(), blobs),
@@ -182,12 +193,14 @@ impl AppState {
             config: Arc::new(config),
             limits,
             voiceover,
+            listener,
             mailer,
             signup_gate: Arc::default(),
             review_media: Arc::default(),
             player: Arc::default(),
             lms_keys: Arc::default(),
             live: Arc::default(),
+            sessions: Arc::default(),
             lti_key_gate: Arc::default(),
             grades_due: Arc::default(),
             theme_seeding: Arc::default(),
@@ -289,6 +302,7 @@ pub fn app(state: AppState) -> Router {
         .route("/themes/{theme}", get(themes::get).delete(themes::delete))
         .route("/voiceover/voices", get(voiceover::voices))
         .route("/voiceover/generate", post(voiceover::generate))
+        .route("/voiceover/listen", get(listen::info).post(listen::listen).layer(DefaultBodyLimit::max(listen::MAX_BODY)))
         .route("/members", get(members::list).post(members::add))
         .route("/members/{user}", axum::routing::delete(members::remove))
         .route("/members/{user}/access", post(members::set_access))
@@ -301,6 +315,7 @@ pub fn app(state: AppState) -> Router {
         .route("/courses/{course}/review-links/{link}", get(review::link).delete(review::revoke_link))
         .route("/courses/{course}/review-links/{link}/renew", post(review::renew_link))
         .route("/courses/{course}/publication", get(publish::get).put(publish::put).delete(publish::delete))
+        .route("/courses/{course}/session", post(session::start))
         .route("/courses/{course}/comments", get(review::comments).post(review::add_comment))
         .route("/courses/{course}/comments/seen", post(review::mark_seen))
         .route("/courses/{course}/comments/{comment}/resolved", axum::routing::put(review::set_resolved))
@@ -332,9 +347,17 @@ pub fn app(state: AppState) -> Router {
         .nest("/tenants/{tenant}", tenant);
     let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
+        // Where the studio's preview runs a course's JavaScript.
+        .route(
+            scormcraft_api::SCRIPT_FRAME_PATH,
+            get(|| async { ([(axum::http::header::CONTENT_SECURITY_POLICY, headers::SCRIPT_CSP)], axum::response::Html(scormcraft_core::SCRIPT_FRAME)) }),
+        )
         // A course shared by link; the token in the path is the credential.
         .route("/play/{token}", get(publish::redirect))
         .route("/play/{token}/", get(publish::page))
+        // A live session: where its code is typed, and its players' connections.
+        .route(scormcraft_api::JOIN_PATH, get(session::join))
+        .route("/play/{token}/live", get(session::connect))
         // Where a learner sent by an LMS stands.
         .route("/play/{token}/progress", get(publish::progress).post(publish::save_progress).layer(DefaultBodyLimit::max(publish::MAX_PROGRESS)))
         .route("/play/{token}/{*file}", get(publish::file))

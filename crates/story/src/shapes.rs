@@ -806,6 +806,12 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
             block.base.fill = color_of(&line.0);
         }
     }
+    // Words in an oval are a text block, which is round only by its corners.
+    let round = matches!(tag, "oval" | "ellipse") && matches!(block.kind, BlockKind::Text { .. });
+    let radius = if round { round2(geo.w.min(geo.h) / 2.0) } else { radius };
+    if let Some(b) = block.base.border.as_mut().filter(|_| round) {
+        b.radius = radius;
+    }
     if block.base.border.is_none() && radius > 0.0 {
         block.base.border = Some(Border { width: 0.0, radius, ..Border::default() });
     }
@@ -1224,7 +1230,7 @@ fn image(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
         flip_h |= matches!((num(loc, "l"), num(loc, "r")), (Some(l), Some(r)) if l > r);
         flip_v |= matches!((num(loc, "t"), num(loc, "b")), (Some(t), Some(b)) if t > b);
     }
-    let mut block = new_block(geo, BlockKind::Image { src, alt: sh.localized(alt), fit, filter: None, crop });
+    let mut block = new_block(geo, BlockKind::Image { src, alt: sh.localized(alt), fit, filter: None, crop, panorama: None });
     block.base.flip_h = flip_h;
     block.base.flip_v = flip_v;
     Some(block)
@@ -1238,7 +1244,7 @@ fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     if let Some((placeholder, item)) = guid(node, "assetG").and_then(|g| sh.asset(g)) {
         if item.kind == MediaKind::Video {
             let src = MediaSrc::try_from(placeholder).ok()?;
-            return Some(new_block(geo, BlockKind::Video { src, provider: VideoProvider::SelfHosted, autoplay: false, captions: None, chapters: Vec::new() }));
+            return Some(new_block(geo, BlockKind::Video { src, provider: VideoProvider::SelfHosted, autoplay: false, captions: None, chapters: Vec::new(), panorama: None }));
         }
     }
     let url = ["url", "embed"].into_iter().find_map(|k| child(node, k).and_then(|u| u.text()).and_then(web_address));
@@ -1253,7 +1259,7 @@ fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
         let src = MediaSrc::try_from(url).ok()?;
         // "Play automatically", Storyline's default for a video.
         let autoplay = node.attribute("play") == Some("auto");
-        return Some(new_block(geo, BlockKind::Video { src, provider, autoplay, captions: None, chapters: Vec::new() }));
+        return Some(new_block(geo, BlockKind::Video { src, provider, autoplay, captions: None, chapters: Vec::new(), panorama: None }));
     }
     sh.notes.count("videos with no file or web address were skipped");
     None

@@ -2,7 +2,7 @@
 // use them: passing, failing, coming back, and just closing the window.
 import { FrameLocator, Page } from '@playwright/test';
 import lib from '../lms/lms.cjs';
-import { expect, exported, importCourse, short, test } from './helpers';
+import { expect, exported, greeting, importCourse, short, test } from './helpers';
 
 let lms: any;
 test.beforeEach(async () => { lms = new lib.Lms(); await lms.start(); });
@@ -52,6 +52,13 @@ for (const format of ['scorm12', 'scorm2004']) {
       await leave(it);
       await expect.poll(() => course.ended).toBe(true);
       expect(lms.record(course)).toMatchObject({ completed: true, passed: true, score: '100' });
+      expect(course.wrong).toEqual([]);
+    });
+
+    test('the course greets the learner by name', async ({ page }) => {
+      const course = lms.add(await exported(await importCourse(greeting()), format));
+      await page.goto(`${lms.url}/launch/1`);
+      await expect(page.frameLocator('iframe').getByText('Hello Tess, or Tess Tester')).toBeVisible();
       expect(course.wrong).toEqual([]);
     });
 

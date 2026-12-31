@@ -290,6 +290,10 @@ enum Sending {
 }
 
 impl Link {
+    pub(crate) fn learner_name(&self) -> Option<&str> {
+        self.launch.actor.get("name")?.as_str()
+    }
+
     pub(crate) fn open(start: XapiStart, course: Arc<Course>) -> Rc<Link> {
         let resuming = start.saved_state().is_some();
         let queue = Rc::new(Queue {

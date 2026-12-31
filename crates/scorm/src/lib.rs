@@ -15,6 +15,7 @@ mod manifest;
 mod model;
 mod notes;
 mod preserve;
+mod published;
 mod qti;
 mod rise;
 mod xml;
@@ -48,6 +49,33 @@ pub struct Imported {
     pub kind: ImportKind,
     /// `None` when the version is not known.
     pub scorm_version: Option<ScormVersion>,
+}
+
+/// A package's files as they are, to play it rather than convert it.
+#[derive(Debug)]
+pub struct Unpacked {
+    /// Its name in the manifest, if it has one.
+    pub title: Option<String>,
+    /// `None` for a course exported as a website, which has no manifest.
+    pub version: Option<ScormVersion>,
+    /// By path: relative, with `/`, and never out of the package.
+    pub files: std::collections::BTreeMap<String, Vec<u8>>,
+}
+
+/// Unpack a package with the checks [`import_limited`] makes. It must have an
+/// `imsmanifest.xml` that can be read, or an `index.html`.
+pub fn unpack(bytes: &[u8], max_expanded: u64) -> Result<Unpacked, ImportError> {
+    if bytes.len() > MAX_INPUT_BYTES {
+        return Err(ImportError::TooLarge);
+    }
+    let pkg = archive::Package::read_limited(bytes, max_expanded)?;
+    let (title, version) = match manifest::read(&pkg) {
+        Ok(m) if m.resources.values().any(|r| r.href.is_some()) => (m.title, Some(m.version)),
+        Ok(_) => return Err(ImportError::Empty),
+        Err(ImportError::NoManifest) if pkg.get("index.html").is_some() => (None, None),
+        Err(e) => return Err(e),
+    };
+    Ok(Unpacked { title, version, files: pkg.into_files() })
 }
 
 /// Import a SCORM package given as zip bytes.
@@ -99,6 +127,19 @@ pub fn import_with_language(bytes: &[u8], max_expanded: u64, language: Option<&s
                     return Ok(Imported { course, assets: built.assets, notes: notes.into_vec(), kind: ImportKind::Converted, scorm_version });
                 }
                 Err(error) => notes.push(format!("The Rise course data failed validation ({error}); the package's own pages were converted instead.")),
+            }
+        }
+    }
+    // Slides published from Storyline are in its own data files.
+    if let Some(data) = published::detect(&pkg) {
+        let manifest = read_manifest().ok();
+        if let Some(built) = published::build(&pkg, &data, manifest.as_ref()) {
+            match Course::from_value(built.course) {
+                Ok(course) => {
+                    notes.append(built.notes);
+                    return Ok(Imported { course, assets: built.assets, notes: notes.into_vec(), kind: ImportKind::Converted, scorm_version: manifest.map(|m| m.version) });
+                }
+                Err(error) => notes.push(format!("The published Storyline slides failed validation ({error}).")),
             }
         }
     }

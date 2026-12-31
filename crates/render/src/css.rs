@@ -604,6 +604,7 @@ pub fn neutral(property: &str) -> &'static str {
     match property {
         "pointer-events" | "cursor" | "touch-action" | "z-index" | "width" | "height" | "left" | "top" | "right" | "bottom" => "auto",
         "opacity" => "1",
+        "translate" => "none",
         "mix-blend-mode" => "normal",
         "visibility" => "visible",
         "background" | "background-image" | "border" | "box-shadow" | "outline" | "filter" | "backdrop-filter" | "clip-path" | "transform"

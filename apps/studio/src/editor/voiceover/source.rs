@@ -197,7 +197,7 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
             return vo.fail(tr("The server gave the recording a path SCORMCraft can't use."));
         };
         let (locale, own) = (vo.locale.peek().clone(), doc.course.peek().metadata.language.clone());
-        let cues = model::cues_from_timed(made.sentences.iter().map(|s| (s.text.as_str(), s.start_ms as f64, s.end_ms as f64)));
+        let cues = model::cues_from_timed(made.sentences.iter().map(|s| (s.text.clone(), s.start_ms as f64, s.end_ms as f64)), made.duration_ms as f64);
         edit_audio(doc, "generate", |a| {
             let audio = a.get_or_insert_with(|| SlideAudio::new(BTreeMap::new()));
             audio.record(&locale, &own, src, made.duration_ms as f64);

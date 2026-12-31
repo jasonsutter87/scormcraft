@@ -51,6 +51,8 @@ pub struct Answer {
     pub body: Vec<u8>,
     /// The app's proof that it holds the token (see [`proof`]).
     proof: Option<String>,
+    /// What an export for another tool left out.
+    notes: Vec<String>,
 }
 
 /// Sent with a fresh random value on connecting; the app answers with
@@ -137,12 +139,13 @@ impl App {
         let mut res = res.map_err(|e| format!("couldn't reach the SCORMCraft app ({e}). {NOT_ON}"))?;
         let status = res.status().as_u16();
         let proof = res.headers().get(PROOF_HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let notes = res.headers().get(scormcraft_api::EXPORT_NOTES_HEADER).and_then(|v| serde_json::from_slice(v.as_bytes()).ok()).unwrap_or_default();
         let mut body = Vec::new();
         res.body_mut().as_reader().take(MAX_ANSWER as u64 + 1).read_to_end(&mut body).map_err(|e| e.to_string())?;
         if body.len() > MAX_ANSWER {
             return Err("the app's answer was too large".into());
         }
-        Ok(Answer { status, body, proof })
+        Ok(Answer { status, body, proof, notes })
     }
 
     fn tenant_path(&self, rest: &str) -> String {
@@ -256,13 +259,14 @@ impl App {
         Ok(a.body)
     }
 
-    /// The course packaged by the app (`scorm12`, `scorm2004`, `xapi`, `cmi5`, `imscc`, `web`).
-    pub fn export(&self, id: &str, format: &str) -> Result<Vec<u8>, String> {
+    /// The course packaged by the app (`scorm12`, `scorm2004`, `xapi`, `cmi5`, `imscc`, `web`),
+    /// or as a project for another tool (`story`, `pptx`) with what that left out.
+    pub fn export(&self, id: &str, format: &str) -> Result<(Vec<u8>, Vec<String>), String> {
         let a = self.call("GET", &self.tenant_path(&format!("courses/{id}/export?format={format}")), None, None)?;
         if a.status != 200 {
             return Err(a.problem());
         }
-        Ok(a.body)
+        Ok((a.body, a.notes))
     }
 }
 
