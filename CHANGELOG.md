@@ -31,6 +31,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **AppImage managers can update SCORMCraft** (#339). The AppImage says its version and where updates are, and each release has a `.zsync` file, so AppManager, AppImageUpdate and others find a new version and fetch only what changed. The app's own updates work as before.
 - **Skill cards** (#120). New skill cards, above your courses, starts a short lesson in a phone's shape: a hook, a few cards and a quiz that explains each answer. A lesson can also be written as JSON and imported; `docs/skill-cards.md` has the format.
 - **Export for your own app** (#120). File › Export › For your own app makes a zip with the course, the scripts that open it in a dialog in your web app, and a page to try it. `openCourse` has a `size`, for a dialog in a phone's shape.
+- **A course back from a package published with Storyline** (#99). When the `.story` file is gone, import the published package: slides, text, pictures, shapes, layers, triggers, variables, and true or false and multiple-choice questions with their feedback are rebuilt to edit. Before, only its pictures and sound were kept. What can't be brought over is listed; the `.story` file still gives more.
 - **Subtitles for a video on a slide** can be brought in from an `.srt` or `.vtt` file, one for each language.
 - **Help › About thanks the sponsors**, who pay for the code signing of all the Craft apps: Alvaro Celis, Clark Wray, Endi Rabbit, yangtzu520, Evan Witek, and those who'd rather stay private. Thank you!
 

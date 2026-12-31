@@ -117,6 +117,9 @@ pub(crate) fn build(pkg: &Package, from: &Published, manifest: Option<&Manifest>
         return None;
     }
     cx.notes.push("This course was published from Articulate Storyline, and was rebuilt from what its player draws: slides, text, pictures, shapes, layers, triggers and questions. If you still have the .story file, import that: it keeps more.");
+    if scenes.iter().any(|s| holds_private(s, 0)) {
+        cx.notes.push("Some letters were stored as signs of Storyline's own and show as empty boxes: look for them in the texts.");
+    }
     for (what, n) in std::mem::take(&mut course.left_out) {
         cx.notes.push(format!("Not brought over from the published course: {what} (x{n})."));
     }
@@ -152,6 +155,8 @@ struct Course<'a> {
     stage: (f64, f64),
     left_out: BTreeMap<&'static str, usize>,
     has_quiz: bool,
+    /// The quiz score as variables, those that something uses.
+    scores: BTreeMap<&'static str, Id>,
     actions_read: usize,
 }
 
@@ -190,6 +195,7 @@ impl<'a> Course<'a> {
             stage: (size("width", 320.0, 7680.0), size("height", 240.0, 4320.0)),
             left_out: BTreeMap::new(),
             has_quiz: false,
+            scores: BTreeMap::new(),
             actions_read: 0,
         }
     }
@@ -199,7 +205,51 @@ impl<'a> Course<'a> {
     }
 
     fn variables(&self) -> Value {
-        self.vars.iter().filter(|(_, v)| v.used).map(|(name, v)| json!({ "id": v.id, "name": name, "type": v.kind, "defaultValue": v.value })).collect()
+        let own = self.vars.iter().filter(|(_, v)| v.used).map(|(name, v)| json!({ "id": v.id, "name": name, "type": v.kind, "defaultValue": v.value }));
+        own.chain(self.scores.iter().map(|(name, id)| json!({ "id": id, "name": name, "type": "number", "defaultValue": 0, "system": true }))).collect()
+    }
+
+    /// What `_player.Name` or a quiz's `_player.quiz.$Score` is here: its name
+    /// and id. It is used from now on.
+    fn named(&mut self, path: &str) -> Option<(String, Id)> {
+        if let Some((_, score)) = path.rsplit_once(".$") {
+            let name = match score {
+                "Score" => "Quiz.ScorePoints",
+                "PercentScore" => "Quiz.ScorePercent",
+                "MaxScore" => "Quiz.MaxPoints",
+                "PassScore" => "Quiz.PassPoints",
+                "PassPercent" => "Quiz.PassPercent",
+                _ => return None,
+            };
+            return Some((name.into(), self.scores.entry(name).or_default().clone()));
+        }
+        let name = own_variable(path)?;
+        let v = self.vars.get_mut(name)?;
+        v.used = true;
+        Some((name.into(), v.id.clone()))
+    }
+
+    /// `%_player.Name%` in a text as `%Name%`; `^%^` is a percent sign.
+    fn variables_in(&mut self, text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(at) = rest.find("%_player.") {
+            let (before, from) = rest.split_at(at);
+            out.push_str(before);
+            let Some(end) = from[1..].find('%') else {
+                rest = from;
+                break;
+            };
+            match self.named(&from[1..=end]) {
+                Some((name, _)) => {
+                    let _ = write!(out, "%{name}%");
+                }
+                None => out.push_str(&from[..end + 2]),
+            }
+            rest = &from[end + 2..];
+        }
+        out.push_str(rest);
+        out.replace("^%^", "%")
     }
 
     fn file(&self, cx: &mut Ctx, id: &Value) -> Option<String> {
@@ -208,8 +258,8 @@ impl<'a> Course<'a> {
     }
 
     fn slide(&mut self, cx: &mut Ctx, listed: &'a Value) -> Value {
-        let name = plain(s(listed, "title"));
-        let name = if name.is_empty() { "Slide".to_owned() } else { name };
+        // A question's slide is called by the whole question: its first line will do.
+        let name = s(listed, "title").lines().map(plain).find(|l| !l.is_empty()).unwrap_or_else(|| "Slide".into());
         let id = self.slides.get(s(listed, "id")).cloned().unwrap_or_default();
         let mut out = model::content_slide(&name, &[], None);
         out["id"] = json!(id);
@@ -391,7 +441,7 @@ impl<'a> Course<'a> {
         } else if s(o, "kind") == "vectorshape" {
             let drawing = self.drawing(&vector["pr"]);
             let face = drawing.map(|d| face(d, w, h)).unwrap_or(Face::Nothing);
-            let text = arr(o, "textLib").first().and_then(|t| self.words(t, drawing, w, h));
+            let text = arr(o, "textLib").first().and_then(|t| self.words(t, alt, w, h));
             let clicks = arr(o, "events").iter().any(|e| matches!(s(e, "kind"), "onrelease" | "onrollover"));
             words = text.as_ref().map(|t| t.plain.clone()).unwrap_or_default();
             let body = |b: &mut Value, t: Words| {
@@ -675,12 +725,28 @@ struct Paragraph {
 
 impl<'a> Course<'a> {
     /// An object's words: from its styled text, or from the letters drawn.
-    fn words(&self, t: &Value, drawing: Option<&Value>, w: f64, h: f64) -> Option<Words> {
-        let (paragraphs, tall) = match t["vartext"]["blocks"].as_array() {
-            Some(blocks) => (typed(blocks), None),
+    /// `alt` is what a screen reader is told, most often the same words.
+    fn words(&mut self, t: &Value, alt: &str, w: f64, h: f64) -> Option<Words> {
+        let (paragraphs, room) = match t["vartext"]["blocks"].as_array() {
+            Some(blocks) => {
+                let mut all = typed(blocks, &t["vartext"]["defaultBlockStyle"]);
+                all.iter_mut().flat_map(|p| &mut p.runs).for_each(|r| r.0 = self.variables_in(&r.0));
+                (all, None)
+            }
             None => {
                 let v = &t["vectortext"];
-                (drawn_words(self.drawing(&v["pr"])?, n(v, "right")), v["bottom"].as_f64())
+                match self.drawing(&v["pr"]) {
+                    Some(d) => {
+                        let (lines, room) = drawn_lines(d, w - n(v, "right"), h);
+                        (mended(&lines, alt).unwrap_or_else(|| paragraphs(lines)), Some(room))
+                    }
+                    None if alt.is_empty() => return None,
+                    None => {
+                        self.count("the look of texts whose drawing is missing: their words are there");
+                        let look = Look { family: "Arial".into(), size: 18.0, color: "#000000".into(), bold: false, italic: false, underline: false };
+                        (alt.lines().map(|l| Paragraph { runs: vec![(l.trim().to_owned(), look.clone())], ..Default::default() }).collect(), None)
+                    }
+                }
             }
         };
         let looks: Vec<&(String, Look)> = paragraphs.iter().flat_map(|p| &p.runs).collect();
@@ -703,28 +769,18 @@ impl<'a> Course<'a> {
         if list {
             html.push_str("</ul>");
         }
-        // Where the letters are in the object: the drawing puts them there.
-        let mut uses = Vec::new();
-        drawing.iter().for_each(|d| collect(d, "use", 0, &mut uses));
-        let placed = uses.iter().find(|u| s(u, "data-reference-type") == "text");
-        let shift = |i: usize| placed.and_then(|u| arr(u, "transform").iter().find(|t| s(t, "type") == "translate")).and_then(|t| t["args"][i].as_f64()).unwrap_or(0.0);
-        let vertical = match (s(t, "valign"), tall) {
+        // Where the letters are in the object says how they are aligned.
+        let vertical = match (s(t, "valign"), &room) {
             ("middle" | "center", _) => "center",
             ("bottom", _) => "bottom",
-            (_, Some(tall)) if h - tall > 8.0 => match (shift(1), h - tall - shift(1)) {
-                (above, below) if above > 4.0 && (above - below).abs() < 8.0 => "center",
-                (above, below) if above > 4.0 && below < 4.0 => "bottom",
-                _ => "top",
-            },
+            (_, Some(r)) if r.above > 8.0 && (r.above - r.below).abs() < main.size * 0.6 => "center",
+            (_, Some(r)) if r.above > 24.0 && r.below < 12.0 => "bottom",
             _ => "top",
         };
-        let align = paragraphs.iter().find_map(|p| p.align).unwrap_or_else(|| {
-            let wide = n(&t["vectortext"], "right");
-            match (shift(0), w - wide - shift(0)) {
-                (left, right) if left > 8.0 && (left - right).abs() < 16.0 => "center",
-                (left, right) if left > 8.0 && right < 4.0 => "right",
-                _ => "left",
-            }
+        let align = paragraphs.iter().find_map(|p| p.align).unwrap_or_else(|| match &room {
+            Some(r) if r.left > 16.0 && (r.left - r.right).abs() < 16.0 => "center",
+            Some(r) if r.left > 24.0 && r.right < 16.0 => "right",
+            _ => "left",
         });
         let style = json!({
             "fontFamily": main.family, "fontSize": round(main.size), "color": main.color,
@@ -767,10 +823,11 @@ fn family(raw: &str) -> (String, bool, bool) {
 }
 
 /// Text that is kept as text, with its styles.
-fn typed(blocks: &[Value]) -> Vec<Paragraph> {
+fn typed(blocks: &[Value], usual: &Value) -> Vec<Paragraph> {
+    let base = &usual["baseSpanStyle"];
     let one = |b: &Value| {
         let mut p = Paragraph { item: !matches!(s(&b["style"]["listStyle"], "listType"), "" | "none"), ..Default::default() };
-        p.align = match s(&b["style"], "justification") {
+        p.align = match [&b["style"], usual].map(|st| s(st, "justification")).into_iter().find(|j| !j.is_empty()).unwrap_or_default() {
             "center" => Some("center"),
             "right" => Some("right"),
             "left" => Some("left"),
@@ -780,9 +837,9 @@ fn typed(blocks: &[Value]) -> Vec<Paragraph> {
             let st = &span["style"];
             let (family, bold, italic) = family(s(st, "fontFamily"));
             // Points, on a slide of 96 to the inch.
-            let size = num(&st["fontSize"]).unwrap_or(18.0) * 96.0 / 72.0;
-            let is = |k: &str| st[k] == true;
-            let color = color(s(st, "foregroundColor"), None).unwrap_or_else(|| "#000000".into());
+            let size = num(&st["fontSize"]).or_else(|| num(&base["fontSize"])).unwrap_or(18.0) * 96.0 / 72.0;
+            let is = |k: &str| st.get(k).unwrap_or(&base[k]) == true;
+            let color = [st, base].into_iter().find_map(|st| color(s(st, "foregroundColor"), None)).unwrap_or_else(|| "#000000".into());
             p.runs.push((s(span, "text").trim_end_matches(['\n', '\r']).to_owned(), Look { family, size: size.clamp(4.0, 400.0), color, bold: bold || is("fontIsBold"), italic: italic || is("fontIsItalic"), underline: is("fontIsUnderline") }));
         }
         p
@@ -790,18 +847,46 @@ fn typed(blocks: &[Value]) -> Vec<Paragraph> {
     blocks.iter().map(one).collect()
 }
 
-/// Text that is drawn letter by letter: each piece says its words, its look
-/// and where it stands. Pieces on one height are a line; a line that ends in
-/// a space goes on in the next.
-fn drawn_words(drawing: &Value, wide: f64) -> Vec<Paragraph> {
-    struct Line {
-        y: f64,
-        left: f64,
-        runs: Vec<(String, Look)>,
+/// One line of text as it is drawn.
+struct Line {
+    y: f64,
+    left: f64,
+    runs: Vec<(String, Look)>,
+}
+
+/// How much of the object is free around the letters.
+struct Room {
+    left: f64,
+    right: f64,
+    above: f64,
+    below: f64,
+}
+
+const BULLETS: [char; 5] = ['•', '▪', '◦', '○', '■'];
+
+/// A sign with no meaning outside its font: Storyline stores "ffi" and the
+/// like as one.
+fn private(c: char) -> bool {
+    ('\u{e000}'..='\u{f8ff}').contains(&c)
+}
+
+fn holds_private(v: &Value, depth: usize) -> bool {
+    match v {
+        Value::String(t) => t.contains(private),
+        Value::Array(a) => depth < 40 && a.iter().any(|v| holds_private(v, depth + 1)),
+        Value::Object(m) => depth < 40 && m.values().any(|v| holds_private(v, depth + 1)),
+        _ => false,
     }
+}
+
+/// Text that is drawn letter by letter: each piece says its words, its look
+/// and where it stands. Pieces on one height are a line.
+fn drawn_lines(drawing: &Value, right: f64, h: f64) -> (Vec<Line>, Room) {
     let mut texts = Vec::new();
     collect(drawing, "text", 0, &mut texts);
     let mut lines: Vec<Line> = Vec::new();
+    // A shadow or a link draws its words twice, at one place.
+    let mut before = HashSet::new();
     for t in texts {
         let (family, bold, italic) = family(s(t, "font-family"));
         let size = num(&t["font-size"]).unwrap_or(16.0).clamp(4.0, 400.0);
@@ -814,6 +899,9 @@ fn drawn_words(drawing: &Value, wide: f64) -> Vec<Paragraph> {
                 Value::String(x) => x.split_whitespace().next().and_then(|x| x.parse().ok()).unwrap_or(0.0),
                 x => num(x).unwrap_or(0.0),
             };
+            if !before.insert((y.to_bits(), left.to_bits(), words.clone())) {
+                continue;
+            }
             match lines.last_mut().filter(|l| (l.y - y).abs() < 0.5) {
                 Some(l) => match l.runs.last_mut().filter(|r| r.1 == look) {
                     Some(r) => r.0.push_str(&words),
@@ -823,27 +911,108 @@ fn drawn_words(drawing: &Value, wide: f64) -> Vec<Paragraph> {
             }
         }
     }
-    // Lines that begin at different places, but not a list's, are centred.
-    let bullet = |l: &Line| l.runs.first().is_some_and(|r| r.0.starts_with(['•', '▪', '◦', '○', '■']));
-    let centred = lines.len() > 1 && !lines.iter().any(bullet) && lines.iter().any(|l| l.left > 24.0 && l.left < wide) && lines.windows(2).any(|p| (p[0].left - p[1].left).abs() > 8.0);
+    let size = |l: Option<&Line>| l.and_then(|l| l.runs.first()).map_or(16.0, |r| r.1.size);
+    let room = Room {
+        left: lines.iter().map(|l| l.left).fold(f64::INFINITY, f64::min),
+        right,
+        above: lines.first().map_or(0.0, |l| l.y - size(Some(l))),
+        below: lines.last().map_or(0.0, |l| h - l.y - size(Some(l)) * 0.3),
+    };
+    (lines, room)
+}
+
+fn is_item(l: &Line) -> bool {
+    l.runs.first().is_some_and(|r| r.0.starts_with(BULLETS))
+}
+
+/// The lines as paragraphs, from the lines alone: one that ends in a space
+/// goes on in the next.
+fn paragraphs(lines: Vec<Line>) -> Vec<Paragraph> {
     let mut out: Vec<Paragraph> = Vec::new();
     let mut goes_on = false;
     for mut l in lines {
-        let item = bullet(&l);
+        let item = is_item(&l);
         if item {
             if let Some(first) = l.runs.first_mut() {
-                first.0 = first.0.trim_start_matches(['•', '▪', '◦', '○', '■', ' ', '\u{a0}', '\t']).to_owned();
+                first.0 = first.0.trim_start_matches(|c: char| BULLETS.contains(&c) || c.is_whitespace()).to_owned();
             }
             l.runs.retain(|r| !r.0.is_empty());
         }
         let ends_open = l.runs.last().is_some_and(|r| r.0.ends_with(' '));
         match out.last_mut().filter(|_| goes_on && !item) {
             Some(p) => p.runs.extend(l.runs),
-            None => out.push(Paragraph { runs: l.runs, item, align: centred.then_some("center") }),
+            None => out.push(Paragraph { runs: l.runs, item, align: None }),
         }
         goes_on = ends_open;
     }
     out
+}
+
+/// The text as a screen reader is told it, when it is the one drawn: its
+/// letters are right and its paragraphs are known. The looks are the drawing's.
+fn mended(lines: &[Line], alt: &str) -> Option<Vec<Paragraph>> {
+    // Every letter drawn, with its look and whether it begins an item.
+    let mut drawn: Vec<(char, &Look, bool)> = Vec::new();
+    for l in lines {
+        let mut item = is_item(l);
+        let mut start = item;
+        for (text, look) in &l.runs {
+            for c in text.chars().filter(|c| !c.is_whitespace()) {
+                if start && BULLETS.contains(&c) {
+                    continue;
+                }
+                start = false;
+                drawn.push((c, look, std::mem::take(&mut item)));
+            }
+        }
+    }
+    let mut at = 0;
+    // Letters of the text that one drawn sign still stands for.
+    let mut open = false;
+    let mut out = vec![Paragraph::default()];
+    let mut line_start = true;
+    let put = |c: char, look: &Look, out: &mut Vec<Paragraph>| {
+        if let Some(p) = out.last_mut() {
+            match p.runs.last_mut().filter(|r| r.1 == *look) {
+                Some(r) => r.0.push(c),
+                None => p.runs.push((c.into(), look.clone())),
+            }
+        }
+    };
+    for c in alt.trim().chars() {
+        if c == '\n' {
+            out.push(Paragraph::default());
+            line_start = true;
+            continue;
+        }
+        if line_start && BULLETS.contains(&c) {
+            continue;
+        }
+        if c.is_whitespace() {
+            let look = drawn.get(at.max(1) - 1).map(|d| d.1)?;
+            if !line_start {
+                put(' ', look, &mut out);
+            }
+            continue;
+        }
+        let next = drawn.get(at);
+        if open && next.is_none_or(|d| d.0 != c) {
+            put(c, drawn[at - 1].1, &mut out);
+            continue;
+        }
+        let d = next.filter(|d| d.0 == c || private(d.0))?;
+        open = private(d.0);
+        if line_start {
+            if let Some(p) = out.last_mut() {
+                p.item = d.2;
+            }
+        }
+        line_start = false;
+        put(c, d.1, &mut out);
+        at += 1;
+    }
+    out.retain(|p| !p.runs.is_empty());
+    (at == drawn.len() && at > 0).then_some(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -1058,7 +1227,6 @@ impl<'a> Course<'a> {
     fn condition(&mut self, test: &Value) -> Test {
         match s(test, "kind") {
             "compare" => {
-                let Some(name) = own_variable(s(test, "valuea")).filter(|_| s(test, "typea") == "var") else { return Test::Unknown };
                 let operator = match s(test, "operator") {
                     "eq" => "==",
                     "noteq" | "neq" | "ne" => "!=",
@@ -1068,12 +1236,19 @@ impl<'a> Course<'a> {
                     "lte" => "<=",
                     _ => return Test::Unknown,
                 };
-                if matches!(s(test, "typeb"), "var" | "property") {
+                let is_name = |of: &str| matches!(s(test, of), "var" | "property");
+                if !is_name("typea") {
                     return Test::Unknown;
                 }
-                let Some(v) = self.vars.get_mut(name) else { return Test::Unknown };
-                v.used = true;
-                Test::On(vec![json!({ "variableId": v.id, "operator": operator, "value": scalar(v.kind, &test["valueb"]) })])
+                let kind = own_variable(s(test, "valuea")).and_then(|n| self.vars.get(n)).map_or("number", |v| v.kind);
+                let Some((_, id)) = self.named(s(test, "valuea")) else { return Test::Unknown };
+                if !is_name("typeb") {
+                    return Test::On(vec![json!({ "variableId": id, "operator": operator, "value": scalar(kind, &test["valueb"]) })]);
+                }
+                match self.named(s(test, "valueb")) {
+                    Some((_, with)) => Test::On(vec![json!({ "variableId": id, "operator": operator, "value": scalar(kind, &Value::Null), "compareVariableId": with })]),
+                    None => Test::Unknown,
+                }
             }
             "and" => {
                 let mut all = Vec::new();
@@ -1213,7 +1388,7 @@ impl<'a> Course<'a> {
             json["placement"] = json!({ "choices": p });
             let look = objects.iter().find_map(|o| {
                 let from = boxes.get(o)?.1;
-                self.words(arr(from, "textLib").first()?, None, n(from, "width"), n(from, "height"))
+                self.words(arr(from, "textLib").first()?, s(&from["data"]["vectorData"], "altText"), n(from, "width"), n(from, "height"))
             });
             if let Some(t) = look {
                 json["placement"]["style"] = t.style;
@@ -1444,6 +1619,19 @@ mod tests {
     }
 
     #[test]
+    fn letters_are_mended_from_what_a_screen_reader_is_told() {
+        let look = super::Look { family: "Arial".into(), size: 10.0, color: "#000000".into(), bold: false, italic: false, underline: false };
+        let bold = super::Look { bold: true, ..look.clone() };
+        let line = |runs: &[(&str, &super::Look)]| super::Line { y: 0.0, left: 0.0, runs: runs.iter().map(|(t, l)| ((*t).to_owned(), (*l).clone())).collect() };
+        let told = |lines: &[super::Line], alt: &str| super::mended(lines, alt).map(|ps| ps.iter().map(|p| (p.item, p.runs.iter().map(|r| format!("{}{}", if r.1.bold { "*" } else { "" }, r.0)).collect::<String>())).collect::<Vec<_>>());
+        let lines = [line(&[("E\u{e002}cient o\u{e000} ", &look), ("self-", &bold)]), line(&[("made", &bold)]), line(&[("• An item", &look)])];
+        assert_eq!(told(&lines, "Efficient of self-made\nAn item").unwrap(), [(false, "Efficient of *self-made".into()), (true, "An item".into())]);
+        assert_eq!(told(&lines, "• other words"), None);
+        assert_eq!(told(&lines[..1], "Efficient of self- and more"), None);
+        assert_eq!(told(&[], ""), None);
+    }
+
+    #[test]
     fn strings_are_read_as_a_script_writes_them() {
         assert_eq!(unescaped(r#"it\'s \\n \x41 \/ \u00e9"#), "it's \\n A / \\u00e9");
         assert_eq!(unescaped("ends\\"), "ends");
@@ -1482,7 +1670,18 @@ mod tests {
             for note in &got.notes {
                 println!("   {note}");
             }
-            std::fs::write(format!("{path}.course.json"), serde_json::to_vec_pretty(&got.course).unwrap()).unwrap();
+            // For `cargo run -p scormcraft-export --example export_course`.
+            let out = std::path::PathBuf::from(format!("{path}.out"));
+            std::fs::create_dir_all(out.join("media")).unwrap();
+            let mut media = std::collections::BTreeMap::new();
+            for (n, a) in got.assets.iter().enumerate() {
+                let to = format!("media/{n}-{}", a.name.replace(' ', "-"));
+                std::fs::write(out.join(&to), &a.bytes).unwrap();
+                media.insert(a.placeholder.clone(), to);
+            }
+            let mut course = got.course;
+            crate::resolve(&mut course, &media, &Default::default()).unwrap();
+            std::fs::write(out.join("course.json"), serde_json::to_vec_pretty(&course).unwrap()).unwrap();
         }
     }
 }
