@@ -5894,6 +5894,7 @@ dependencies = [
  "scormcraft-render",
  "scormcraft-scorm",
  "scormcraft-story",
+ "scormcraft-templates",
  "scormcraft-theme-packs",
  "scormcraft-tts",
  "serde",
@@ -5970,8 +5971,10 @@ dependencies = [
  "ego-tree",
  "roxmltree",
  "scormcraft-core",
+ "scormcraft-embed",
  "scormcraft-i18n",
  "scormcraft-scorm",
+ "scormcraft-templates",
  "scraper",
  "serde",
  "serde_json",
@@ -6171,6 +6174,7 @@ dependencies = [
  "scormcraft-session",
  "scormcraft-store",
  "scormcraft-story",
+ "scormcraft-templates",
  "scormcraft-theme-packs",
  "scormcraft-tts",
  "serde",
@@ -6287,6 +6291,7 @@ dependencies = [
  "scormcraft-spell",
  "scormcraft-store",
  "scormcraft-story",
+ "scormcraft-templates",
  "scormcraft-theme-packs",
  "scormcraft-translate",
  "scormcraft-tts",
@@ -6305,6 +6310,11 @@ dependencies = [
 [[package]]
 name = "scormcraft-templates"
 version = "0.3.0"
+dependencies = [
+ "scormcraft-core",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "scormcraft-theme-packs"

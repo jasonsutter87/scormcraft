@@ -1,0 +1,20 @@
+{
+  "title": "Strong passwords",
+  "language": "en",
+  "hook": {
+    "mark": "🔑",
+    "title": "Would yours last a minute?",
+    "text": "The most used passwords are guessed at once. Three cards, then three questions."
+  },
+  "cards": [
+    { "mark": "📏", "title": "Long beats clever", "text": "Four ordinary words are harder to guess than eight letters with a number and a sign in them, and easier to remember." },
+    { "mark": "🗝️", "title": "One for each account", "text": "When a site leaks its passwords, thieves try them everywhere else. A password you use once can't open anything else." },
+    { "mark": "📒", "title": "Let something remember", "text": "A password manager makes long passwords and fills them in. You remember only the one that opens it." }
+  ],
+  "quiz": [
+    { "question": "A long phrase is safer than a short password with signs in it.", "answer": true, "explanation": "Each extra letter multiplies the guesses. Length does more than signs." },
+    { "question": "Why use a different password for each account?", "options": ["It is easier to type", "One leak can't open the others", "Sites ask for it"], "answer": 1, "explanation": "Leaked passwords are tried on other sites within hours." },
+    { "question": "Which one do you still remember yourself?", "options": ["All of them", "The one for your password manager", "None"], "answer": "The one for your password manager", "explanation": "The manager keeps the rest, so make that one long." }
+  ],
+  "passingScore": 70
+}

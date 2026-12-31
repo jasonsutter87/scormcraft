@@ -33,10 +33,13 @@ pub enum Version {
     /// A website: the same files with no manifest, for any web host. The
     /// player runs without an LMS, so nothing is tracked.
     Web,
+    /// For inside another app, with `sdk/embed`: the course as SCORM 2004 in a
+    /// folder of its own, and beside it what shows it (see `crate::widget`).
+    Embed,
 }
 
 impl Version {
-    /// `scorm12`, `scorm2004`, `xapi`, `cmi5`, `imscc` or `web`, as the API's `format` names them.
+    /// `scorm12`, `scorm2004`, `xapi`, `cmi5`, `imscc`, `web` or `embed`, as the API's `format` names them.
     pub fn parse(name: &str) -> Option<Version> {
         match name {
             "scorm12" => Some(Version::Scorm12),
@@ -45,6 +48,7 @@ impl Version {
             "cmi5" => Some(Version::Cmi5),
             "imscc" => Some(Version::CommonCartridge),
             "web" => Some(Version::Web),
+            "embed" => Some(Version::Embed),
             _ => None,
         }
     }
@@ -57,6 +61,7 @@ impl Version {
             Version::Cmi5 => "cmi5",
             Version::CommonCartridge => "imscc",
             Version::Web => "web",
+            Version::Embed => "embed",
         }
     }
 
@@ -74,7 +79,7 @@ impl Version {
             Version::Scorm12 | Version::Scorm2004 | Version::CommonCartridge => Some(PATH),
             Version::Xapi => Some(XAPI_PATH),
             Version::Cmi5 => Some(CMI5_PATH),
-            Version::Web => None,
+            Version::Web | Version::Embed => None,
         }
     }
 }
@@ -174,7 +179,7 @@ pub fn build(course: &Course, version: Version, files: &[&str]) -> String {
         }
         Version::Cmi5 => cmi5(course),
         // A cartridge writes its own as it goes, and a website has none.
-        Version::CommonCartridge | Version::Web => String::new(),
+        Version::CommonCartridge | Version::Web | Version::Embed => String::new(),
     }
 }
 

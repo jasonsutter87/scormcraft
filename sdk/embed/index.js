@@ -17,7 +17,7 @@ const CSS = `
 :host([data-inline]) { display: block; height: 100%; }
 dialog { box-sizing: border-box; padding: 0; border: 0; background: #fff; color: #1c1c28; overflow: hidden; }
 dialog::backdrop { background: rgba(16, 18, 30, .6); }
-dialog.modal { width: min(1120px, 94vw); height: min(780px, 92vh); border-radius: 14px; box-shadow: 0 24px 64px rgba(0, 0, 0, .35); }
+dialog.modal { width: min(var(--width, 1120px), 94vw); height: min(var(--height, 780px), 92vh); border-radius: 14px; box-shadow: 0 24px 64px rgba(0, 0, 0, .35); }
 dialog.fullscreen { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; }
 .box { display: flex; flex-direction: column; height: 100%; font: 16px/1.4 system-ui, sans-serif; color: #1c1c28; }
 header { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 18px; border-bottom: 1px solid #d5d5de; }
@@ -67,7 +67,7 @@ class OpenCourse {
   }
 
   #build(url) {
-    const { show, title, labels, into } = this.#o;
+    const { show, title, labels, into, size } = this.#o;
     this.host = document.createElement('div');
     const root = this.host.attachShadow({ mode: 'open' });
     const sheet = new CSSStyleSheet();
@@ -96,6 +96,7 @@ class OpenCourse {
     close.setAttribute('aria-label', labels.close);
     this.dialog = make('dialog', { className: show }, make('div', { className: 'box' }, make('header', {}, make('strong', { textContent: title }), close), room));
     this.dialog.setAttribute('aria-label', title);
+    for (const side of ['width', 'height']) if (size?.[side] > 0) this.dialog.style.setProperty(`--${side}`, `${Number(size[side])}px`);
     // Escape closes the course as the button does, and saves first.
     this.dialog.addEventListener('cancel', (e) => { e.preventDefault(); this.close(); });
     root.append(this.dialog);

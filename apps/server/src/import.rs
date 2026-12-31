@@ -122,10 +122,14 @@ pub(crate) fn too_big(limit: usize) -> String {
     }
 }
 
-/// A SCORMCraft course is taken as it is.
+/// A SCORMCraft course is taken as it is; a lesson written as skill cards is made into one.
 fn json(body: &[u8]) -> ApiResult<Converted> {
     let text = std::str::from_utf8(body).map_err(|_| ApiError::Malformed("the file is neither a zip nor UTF-8 JSON".into()))?;
     let value: Value = serde_json::from_str(text).map_err(|e| ApiError::Malformed(format!("not JSON: {e}")))?;
+    if scormcraft_templates::cards::is_lesson(&value) {
+        let course = scormcraft_templates::cards::course(value).map_err(ApiError::Malformed)?;
+        return Ok(Converted { course, notes: Vec::new(), pending: 0, format: "cards".into() });
+    }
     let course = Course::from_value(value).map_err(|e| course_error(e, Vec::new()))?;
     Ok(Converted { course, notes: Vec::new(), pending: 0, format: "scormcraft".into() })
 }

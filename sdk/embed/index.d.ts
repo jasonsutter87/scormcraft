@@ -28,6 +28,8 @@ export interface CourseOptions {
   show?: 'modal' | 'inline' | 'fullscreen';
   /** Where to show it, for `inline`. It fills this element, so give that a height. */
   into?: Element;
+  /** The dialog's size in pixels, for `modal`: a phone's shape for skill cards. Never larger than the window. */
+  size?: { width?: number; height?: number };
   /** The name shown above the course and read by a screen reader. */
   title?: string;
   /** Who a SCORM package is told is learning. Leave out what it needn't know. */

@@ -118,6 +118,9 @@ async fn create_blank(tenant: &Id, title: &str) -> Result<Id, String> {
 /// The one course bundled with the app, for the welcome screen's example.
 const EXAMPLE_COURSE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/workplace-safety.json"));
 
+/// A lesson of skill cards to change (docs/skill-cards.md).
+const SKILL_CARDS: &[u8] = include_bytes!("skill-cards.json");
+
 /// Longest course title shown on a card; the full title is in the tooltip.
 const CARD_TITLE_CHARS: usize = 80;
 
@@ -267,6 +270,19 @@ pub fn LibraryPage() -> Element {
     };
 
     let tid = tenant.id.clone();
+    let skill_cards = move |_| {
+        let tid = tid.clone();
+        async move {
+            match api::import_course(&tid, SKILL_CARDS.to_vec(), None).await {
+                Ok(r) => {
+                    nav.push(Route::Editor { id: r.course.id.to_string() });
+                }
+                Err(e) => message.set(Some(e.describe())),
+            }
+        }
+    };
+
+    let tid = tenant.id.clone();
     let open_example = move |_| {
         let tid = tid.clone();
         async move {
@@ -306,7 +322,7 @@ pub fn LibraryPage() -> Element {
         }
     };
 
-    let import_title = tr("A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft course (.json)");
+    let import_title = tr("A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip), or a SCORMCraft course or skill cards (.json)");
     let accept = ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json";
 
     rsx! {
@@ -322,6 +338,7 @@ pub fn LibraryPage() -> Element {
             div { class: "studio-library-head",
                 h1 { {tr("Courses")} }
                 button { r#type: "button", class: "studio-button", onclick: create.clone(), {tr("New course")} }
+                button { r#type: "button", class: "studio-button ghost", title: tr("A short lesson in a phone's shape: a hook, a few cards and a quiz"), onclick: skill_cards, {tr("New skill cards")} }
                 label { class: "studio-button ghost studio-file",
                     {tr("Import course")}
                     input { r#type: "file", accept: "{accept}", title: "{import_title}", onchange: import.clone() }

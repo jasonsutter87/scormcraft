@@ -18,15 +18,13 @@ mod manifest;
 mod offline;
 mod review;
 mod review_doc;
+mod widget;
 
 use std::collections::HashSet;
-use std::io::{Cursor, Write};
 
 use scormcraft_core::schema::Course;
 use scormcraft_core::MediaSrc;
 use serde_json::Value;
-use zip::write::SimpleFileOptions;
-use zip::ZipWriter;
 
 pub use manifest::Version;
 pub use review_doc::{
@@ -107,6 +105,15 @@ pub fn export_scorm(
     if version == Version::CommonCartridge {
         return zip_files(&cartridge::build(course, &media, None)?);
     }
+    if version == Version::Embed {
+        return zip_files(&widget::around(course, package_files(course, &media, player_files, Version::Scorm2004)?));
+    }
+    zip_files(&package_files(course, &media, player_files, version)?)
+}
+
+/// A package's files, its manifest first, where readers expect it. A website
+/// has none.
+fn package_files(course: &Course, media: &impl Fn(&MediaSrc) -> Option<Vec<u8>>, player_files: &[(String, Vec<u8>)], version: Version) -> Result<Vec<(String, Vec<u8>)>, ExportError> {
     let page = player_files.iter().find(|(p, _)| p == "index.html").ok_or(ExportError::NoPlayerPage)?;
 
     let mut files = Files(Vec::new(), Default::default());
@@ -128,7 +135,7 @@ pub fn export_scorm(
 
     let mut value = serde_json::to_value(course)?;
     let mut media_files = Vec::new();
-    rewrite_media(&mut value, &media, &mut media_files);
+    rewrite_media(&mut value, media, &mut media_files);
     files.add(COURSE_PATH, serde_json::to_vec_pretty(&value)?);
     for (path, bytes) in media_files {
         files.add(path, bytes);
@@ -142,18 +149,8 @@ pub fn export_scorm(
     let paths: Vec<&str> = files.0.iter().map(|(p, _)| p.as_str()).collect();
     let manifest = manifest::build(course, version, &paths);
 
-    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    // The manifest comes first, where readers expect it. A website has none.
-    if let Some(path) = version.manifest_path() {
-        zip.start_file(path, options)?;
-        zip.write_all(manifest.as_bytes())?;
-    }
-    for (path, bytes) in &files.0 {
-        zip.start_file(path, options)?;
-        zip.write_all(bytes)?;
-    }
-    Ok(zip.finish()?.into_inner())
+    let first = version.manifest_path().map(|path| (path.to_owned(), manifest.into_bytes()));
+    Ok(first.into_iter().chain(files.0).collect())
 }
 
 /// The built player's files as a server hands them out beside a course: the
@@ -265,6 +262,8 @@ fn with_tags(html: Vec<u8>, tags: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use std::collections::BTreeMap;
     use std::io::Read;
 
@@ -565,7 +564,7 @@ mod tests {
                 Some(match version {
                     Version::Scorm12 => scormcraft_scorm::ScormVersion::V12,
                     Version::Scorm2004 => scormcraft_scorm::ScormVersion::V2004,
-                    Version::Xapi | Version::Cmi5 | Version::CommonCartridge | Version::Web => unreachable!("only SCORM here"),
+                    Version::Xapi | Version::Cmi5 | Version::CommonCartridge | Version::Web | Version::Embed => unreachable!("only SCORM here"),
                 })
             );
             assert!(got.notes.is_empty(), "{:?}", got.notes);

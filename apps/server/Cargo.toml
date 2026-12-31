@@ -17,6 +17,7 @@ hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"
 lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "pool", "hostname", "builder", "tokio1", "tokio1-rustls-tls"] }
 scormcraft-api = { version = "0.3.0", path = "../../crates/api" }
 scormcraft-auth = { version = "0.3.0", path = "../../crates/auth" }
+scormcraft-templates = { version = "0.3.0", path = "../../crates/templates" }
 scormcraft-core = { version = "0.3.0", path = "../../crates/core" }
 scormcraft-export = { version = "0.3.0", path = "../../crates/export" }
 scormcraft-handoff = { version = "0.3.0", path = "../../crates/handoff" }
