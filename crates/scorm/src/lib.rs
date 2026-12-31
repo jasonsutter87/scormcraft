@@ -15,6 +15,7 @@ mod manifest;
 mod model;
 mod notes;
 mod preserve;
+mod published;
 mod qti;
 mod rise;
 mod xml;
@@ -126,6 +127,19 @@ pub fn import_with_language(bytes: &[u8], max_expanded: u64, language: Option<&s
                     return Ok(Imported { course, assets: built.assets, notes: notes.into_vec(), kind: ImportKind::Converted, scorm_version });
                 }
                 Err(error) => notes.push(format!("The Rise course data failed validation ({error}); the package's own pages were converted instead.")),
+            }
+        }
+    }
+    // Slides published from Storyline are in its own data files.
+    if let Some(data) = published::detect(&pkg) {
+        let manifest = read_manifest().ok();
+        if let Some(built) = published::build(&pkg, &data, manifest.as_ref()) {
+            match Course::from_value(built.course) {
+                Ok(course) => {
+                    notes.append(built.notes);
+                    return Ok(Imported { course, assets: built.assets, notes: notes.into_vec(), kind: ImportKind::Converted, scorm_version: manifest.map(|m| m.version) });
+                }
+                Err(error) => notes.push(format!("The published Storyline slides failed validation ({error}).")),
             }
         }
     }

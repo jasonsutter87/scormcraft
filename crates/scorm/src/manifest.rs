@@ -84,6 +84,22 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// For a package that has none, or one that can't be read.
+    pub fn empty() -> Self {
+        Manifest {
+            version: ScormVersion::V12,
+            schema_version: None,
+            title: None,
+            description: None,
+            language: None,
+            items: Vec::new(),
+            resources: HashMap::new(),
+            resource_order: Vec::new(),
+            mastery: None,
+            notes: Vec::new(),
+        }
+    }
+
     pub fn resource(&self, id: &str) -> Option<&Resource> {
         self.resources.get(id)
     }

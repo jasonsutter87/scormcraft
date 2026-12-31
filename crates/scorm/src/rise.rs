@@ -11,7 +11,7 @@
 //! tabs, ...) keeps its text and media as plain content, and is named in the
 //! notes; a block with nothing to keep is named as left out.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use regex::Regex;
@@ -20,11 +20,10 @@ use serde_json::Value;
 
 use crate::notes::Notes;
 use crate::archive::Package;
-use crate::assets::AssetSink;
 use crate::build::{self, Built, Ctx, Kind};
 use crate::error::ImportError;
 use crate::html::{self, Piece};
-use crate::manifest::{Manifest, ScormVersion};
+use crate::manifest::Manifest;
 use crate::model::{self, Choice, MediaKind, Stem};
 
 /// The most characters one split paragraph holds: what fits the slide's body area.
@@ -109,31 +108,8 @@ fn paragraphs(text: &str) -> Vec<String> {
 
 pub(crate) fn build(pkg: &Package, path: &str, data: &Value, manifest: Option<Manifest>) -> Result<Built, ImportError> {
     let course = &data["course"];
-    let manifest = manifest.unwrap_or(Manifest {
-        version: ScormVersion::V12,
-        schema_version: None,
-        title: None,
-        description: None,
-        language: None,
-        items: Vec::new(),
-        resources: HashMap::new(),
-        resource_order: Vec::new(),
-        mastery: None,
-        notes: Vec::new(),
-    });
-    let mut cx = Ctx {
-        pkg,
-        manifest: &manifest,
-        locale: manifest.language.as_deref().map_or_else(|| "en".into(), model::locale_or_en),
-        assets: AssetSink::default(),
-        notes: manifest.notes.clone().into(),
-        pools: Vec::new(),
-        has_quiz: false,
-        parsed: Vec::new(),
-        parses: 0,
-        work: 0,
-        work_said: false,
-    };
+    let manifest = manifest.unwrap_or_else(Manifest::empty);
+    let mut cx = Ctx::new(pkg, &manifest);
     if manifest.language.is_none() {
         cx.notes.push("Language not detected: set it in the course settings.");
     }

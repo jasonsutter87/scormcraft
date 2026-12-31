@@ -1,0 +1,1488 @@
+//! Slides out of a package published from Articulate Storyline.
+//!
+//! Storyline's player draws the slides from data files, one for each slide
+//! (`html5/data/js/<slide>.js`) with one for the course (`data.js`) and one
+//! with the drawings (`paths.js`). Each is a script that hands over JSON in a
+//! string; it is read here, never run. The format isn't documented: anything
+//! unknown is left out and counted, and a package that can't be read at all
+//! goes to `preserve::storyline_output`.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write;
+
+use scormcraft_core::deadline;
+use scormcraft_core::Id;
+use serde_json::{json, Map, Value};
+
+use crate::archive::Package;
+use crate::build::{self, Built, Ctx, Kind};
+use crate::manifest::Manifest;
+use crate::model::{self, Draft};
+
+/// The course's own file, wherever the package keeps it.
+const DATA: &str = "html5/data/js/data.js";
+/// Groups inside groups, and actions that run other actions.
+const MAX_DEPTH: usize = 12;
+/// Objects on one slide or layer, layers and triggers on one slide.
+const MAX_OBJECTS: usize = 200;
+const MAX_LAYERS: usize = 50;
+const MAX_TRIGGERS: usize = 200;
+const MAX_DRAWING: usize = 200_000;
+/// Actions read in one course: a group of actions can run itself.
+const MAX_ACTIONS: usize = 200_000;
+
+pub(crate) struct Published {
+    root: String,
+    data: Value,
+    drawings: Value,
+}
+
+/// The slides' data, if this package has them in a form that can be read.
+pub(crate) fn detect(pkg: &Package) -> Option<Published> {
+    let path = pkg.paths().filter(|p| *p == DATA || p.ends_with(&format!("/{DATA}"))).min_by_key(|p| p.len())?.to_owned();
+    let root = path[..path.len() - DATA.len()].to_owned();
+    let data = provided(pkg.get(&path)?)?;
+    data["scenes"].as_array()?;
+    let drawings = pkg.get(&format!("{root}html5/data/js/paths.js")).and_then(provided).unwrap_or(Value::Null);
+    Some(Published { root, data, drawings })
+}
+
+/// The JSON in `window.globalProvideData('slide', '…')`.
+fn provided(file: &[u8]) -> Option<Value> {
+    let text = crate::xml::decode(file);
+    let call = &text[text.find("globalProvideData")?..];
+    let rest = &call[call.find(',')? + 1..];
+    let open = rest.find(['\'', '"'])?;
+    let close = rest.rfind(rest[open..].chars().next()?)?;
+    serde_json::from_str(&unescaped(rest.get(open + 1..close)?)).ok()
+}
+
+/// What a JavaScript string literal says.
+fn unescaped(literal: &str) -> String {
+    let mut out = String::with_capacity(literal.len());
+    let mut chars = literal.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.clone().next() {
+            // The same in JSON, which is read next and knows pairs of them.
+            Some('u') => out.push('\\'),
+            Some('x') => {
+                chars.next();
+                let code = u32::from_str_radix(&chars.by_ref().take(2).collect::<String>(), 16).ok().and_then(char::from_u32);
+                out.push(code.unwrap_or('\u{fffd}'));
+            }
+            next => {
+                chars.next();
+                match next {
+                    Some('n') => out.push('\n'),
+                    Some('r') => out.push('\r'),
+                    Some('t') => out.push('\t'),
+                    Some('\n') | None => {}
+                    Some(c) => out.push(c),
+                }
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn build(pkg: &Package, from: &Published, manifest: Option<&Manifest>) -> Option<Built> {
+    let none = Manifest::empty();
+    let manifest = manifest.unwrap_or(&none);
+    let mut cx = Ctx::new(pkg, manifest);
+    let mut course = Course::read(from);
+    let mut scenes = Vec::new();
+    let mut total = 0;
+    for (n, scene) in arr(&from.data, "scenes").iter().filter(|s| s["isMessageScene"] != true).enumerate() {
+        let mut slides = Vec::new();
+        for listed in arr(scene, "slides") {
+            deadline::check();
+            if total >= build::MAX_IMPORT_SLIDES {
+                course.count("slides past the most a course can have");
+                continue;
+            }
+            total += 1;
+            slides.push(course.slide(&mut cx, listed));
+        }
+        if scenes.len() < build::MAX_SCENES {
+            let name = plain(s(scene, "title"));
+            let name = if name.is_empty() { format!("Scene {}", n + 1) } else { name };
+            build::push_scene(&mut cx.notes, &mut scenes, &name, slides);
+        }
+    }
+    if scenes.is_empty() {
+        return None;
+    }
+    cx.notes.push("This course was published from Articulate Storyline, and was rebuilt from what its player draws: slides, text, pictures, shapes, layers, triggers and questions. If you still have the .story file, import that: it keeps more.");
+    for (what, n) in std::mem::take(&mut course.left_out) {
+        cx.notes.push(format!("Not brought over from the published course: {what} (x{n})."));
+    }
+    let scoring = &from.data["scoring"];
+    let title = [manifest.title.as_deref().unwrap_or_default(), s(scoring, "lmstext")].into_iter().map(plain).find(|t| !t.is_empty()).unwrap_or_default();
+    let mut made = model::course(Draft {
+        title,
+        description: manifest.description.clone(),
+        locale: cx.locale.clone(),
+        scenes,
+        pools: Vec::new(),
+        pass_percent: scoring["passPercent"].as_f64().filter(|_| course.has_quiz).or(manifest.mastery),
+        has_quiz: course.has_quiz,
+    });
+    made["stageSize"] = json!({ "width": course.stage.0 as u32, "height": course.stage.1 as u32 });
+    made["variables"] = course.variables();
+    Some(Built { course: made, assets: cx.assets.into_assets(), notes: cx.notes })
+}
+
+/// One variable of the author's.
+struct Variable {
+    id: Id,
+    kind: &'static str,
+    value: Value,
+    used: bool,
+}
+
+struct Course<'a> {
+    from: &'a Published,
+    assets: HashMap<u64, &'a str>,
+    slides: HashMap<&'a str, Id>,
+    vars: BTreeMap<&'a str, Variable>,
+    stage: (f64, f64),
+    left_out: BTreeMap<&'static str, usize>,
+    has_quiz: bool,
+    actions_read: usize,
+}
+
+/// What the actions on one slide can refer to.
+struct Scope<'a> {
+    /// Objects brought over: the package's id and ours.
+    objects: HashMap<&'a str, Id>,
+    layers: HashMap<&'a str, Id>,
+    groups: &'a Value,
+    /// Layers something shows.
+    shown: HashSet<&'a str>,
+}
+
+impl<'a> Course<'a> {
+    fn read(from: &'a Published) -> Self {
+        let data = &from.data;
+        let listed = || arr(data, "scenes").iter().filter(|s| s["isMessageScene"] != true).flat_map(|s| arr(s, "slides"));
+        let size = |k: &str, least: f64, most: f64| listed().find_map(|s| s[k].as_f64()).unwrap_or(0.0).clamp(least, most);
+        let vars = arr(data, "variables").iter().filter_map(|v| {
+            let name = s(v, "name");
+            // Storyline's own begin with a sign, or end in the project's id.
+            let own = name.is_empty() || name.starts_with(['_', '#', '$']) || ["LastSlideViewed_", "PrevSlide_", "CurrentSlideID"].iter().any(|p| name.starts_with(p));
+            let kind = match s(v, "type") {
+                "boolean" => "boolean",
+                "number" => "number",
+                "string" => "string",
+                _ => return None,
+            };
+            (!own && name.chars().count() <= 100).then(|| (name, Variable { id: Id::new(), kind, value: scalar(kind, &v["value"]), used: false }))
+        });
+        Course {
+            from,
+            assets: arr(data, "assetLib").iter().filter_map(|a| Some((a["id"].as_u64()?, a["url"].as_str()?))).collect(),
+            slides: listed().map(|v| (s(v, "id"), Id::new())).collect(),
+            vars: vars.take(500).collect(),
+            stage: (size("width", 320.0, 7680.0), size("height", 240.0, 4320.0)),
+            left_out: BTreeMap::new(),
+            has_quiz: false,
+            actions_read: 0,
+        }
+    }
+
+    fn count(&mut self, what: &'static str) {
+        *self.left_out.entry(what).or_default() += 1;
+    }
+
+    fn variables(&self) -> Value {
+        self.vars.iter().filter(|(_, v)| v.used).map(|(name, v)| json!({ "id": v.id, "name": name, "type": v.kind, "defaultValue": v.value })).collect()
+    }
+
+    fn file(&self, cx: &mut Ctx, id: &Value) -> Option<String> {
+        let url = self.assets.get(&id.as_u64()?)?;
+        cx.assets.intern(cx.pkg, &format!("{}{url}", self.from.root))
+    }
+
+    fn slide(&mut self, cx: &mut Ctx, listed: &'a Value) -> Value {
+        let name = plain(s(listed, "title"));
+        let name = if name.is_empty() { "Slide".to_owned() } else { name };
+        let id = self.slides.get(s(listed, "id")).cloned().unwrap_or_default();
+        let mut out = model::content_slide(&name, &[], None);
+        out["id"] = json!(id);
+        // The slide's own file; a small one can be in the course's.
+        let file = format!("{}{}", self.from.root, s(listed, "html5url"));
+        let own = cx.pkg.get(&file).and_then(provided);
+        if own.is_none() && arr(listed, "slideLayers").iter().all(|l| arr(l, "objects").is_empty()) {
+            self.count("slides whose data is missing or can't be read");
+            return out;
+        }
+        let slide = own.as_ref().unwrap_or(listed);
+        // Everything below borrows from this slide only.
+        self.fill(cx, slide, listed, &mut out);
+        out
+    }
+
+    fn fill(&mut self, cx: &mut Ctx, slide: &Value, listed: &Value, out: &mut Value) {
+        let layers = arr(slide, "slideLayers");
+        let mut scope = Scope { objects: HashMap::new(), layers: HashMap::new(), groups: &slide["actionGroups"], shown: HashSet::new() };
+        for l in layers.iter().filter(|l| l["isBaseLayer"] != true).take(MAX_LAYERS) {
+            scope.layers.insert(s(l, "id"), Id::with_prefix("layer"));
+        }
+        if let Some((color, stack)) = background(&slide["background"]) {
+            out["background"] = json!({ "color": color });
+            if let Some(fill) = stack {
+                out["backgroundStack"] = json!({ "layers": [{ "kind": "gradient", "fill": fill }] });
+            }
+        }
+        if s(slide, "transition") != "appear" && !s(slide, "transition").is_empty() {
+            out["transition"] = json!({ "type": "fade", "duration": slide["transDuration"].as_f64().unwrap_or(500.0).clamp(100.0, 3000.0) });
+        }
+
+        let question = self.question(cx, slide, listed, &mut scope);
+        let asked: HashSet<&str> = question.as_ref().map(|q| q.choices.iter().copied().collect()).unwrap_or_default();
+
+        // Objects first, all of them, so that triggers can name them.
+        let mut made: Vec<(&Value, Vec<Value>, Vec<Drawn>)> = Vec::new();
+        for l in layers {
+            let mut drawn = Vec::new();
+            self.objects(cx, arr(l, "objects"), (0.0, 0.0), 0, &asked, &shown_at(l), &mut drawn);
+            if drawn.len() > MAX_OBJECTS {
+                drawn.truncate(MAX_OBJECTS);
+                self.count("objects past the most a slide can have");
+            }
+            for d in &drawn {
+                scope.objects.insert(s(d.from, "id"), d.id.clone());
+            }
+            made.push((l, drawn.iter().map(|d| d.block.clone()).collect(), drawn));
+        }
+
+        let mut triggers = Vec::new();
+        self.events(slide, None, &mut scope, &mut triggers, &json!({ "type": "slideStart" }));
+        for (l, _, drawn) in &made {
+            let layer = scope.layers.get(s(l, "id")).cloned();
+            if let Some(id) = &layer {
+                self.events(l, layer.as_ref(), &mut scope, &mut triggers, &json!({ "type": "layerStart", "layerId": id }));
+            }
+            for d in drawn {
+                self.events(d.from, layer.as_ref(), &mut scope, &mut triggers, &Value::Null);
+            }
+        }
+        if triggers.len() > MAX_TRIGGERS {
+            triggers.truncate(MAX_TRIGGERS);
+            self.count("triggers past the most a slide can have");
+        }
+
+        let mut others = Vec::new();
+        // What stays behind with its layer.
+        let mut gone: HashSet<String> = HashSet::new();
+        for (l, blocks, drawn) in made {
+            let timeline = timeline(l, &drawn);
+            if l["isBaseLayer"] == true {
+                out["blocks"] = json!(blocks);
+                out["timeline"] = timeline;
+                if let Some(src) = arr(l, "audiolib").iter().find_map(|a| self.file(cx, &a["assetId"])) {
+                    out["audio"] = json!({ "src": { cx.locale.as_str(): src } });
+                }
+                continue;
+            }
+            // Review layers and the like, which nothing shows, stay behind.
+            let key = s(l, "id");
+            let Some(id) = scope.layers.get(key).filter(|_| scope.shown.contains(key)) else {
+                gone.extend(scope.layers.get(key).map(Id::to_string));
+                gone.extend(drawn.iter().map(|d| d.id.to_string()));
+                continue;
+            };
+            let called = question.as_ref().and_then(|q| q.layer_name(key)).map(str::to_owned);
+            let first = drawn.iter().find_map(|d| (!d.words.is_empty()).then(|| model::clip(&d.words, 40)));
+            let name = called.or(first).unwrap_or_else(|| format!("Layer {}", others.len() + 1));
+            others.push(json!({
+                "id": id, "name": name, "blocks": blocks, "timeline": timeline,
+                "hideOtherLayers": true, "preventBaseInteraction": l["modal"] == true, "pauseBaseTimeline": l["pauseParent"] == true,
+            }));
+        }
+        triggers.retain(|t| !names(t, &gone));
+        out["layers"] = json!(others);
+        out["triggers"] = json!(triggers);
+        if let Some(q) = question {
+            out["type"] = "quiz".into();
+            out["question"] = q.json;
+            self.has_quiz = true;
+        }
+        for k in ["timeline"] {
+            if out[k].is_null() {
+                out.as_object_mut().map(|o| o.remove(k));
+            }
+        }
+        for l in out["layers"].as_array_mut().into_iter().flatten() {
+            if l["timeline"].is_null() {
+                l.as_object_mut().map(|o| o.remove("timeline"));
+            }
+        }
+    }
+}
+
+/// An object brought over.
+struct Drawn<'a> {
+    from: &'a Value,
+    id: Id,
+    block: Value,
+    words: String,
+}
+
+impl<'a> Course<'a> {
+    #[allow(clippy::too_many_arguments)] // one walk; a struct would only rename them
+    fn objects<'s>(&mut self, cx: &mut Ctx, objects: &'s [Value], at: (f64, f64), depth: usize, asked: &HashSet<&str>, shown: &HashMap<&str, f64>, out: &mut Vec<Drawn<'s>>) {
+        for o in objects {
+            deadline::check();
+            let id = s(o, "id");
+            if asked.contains(id) || out.len() > MAX_OBJECTS {
+                continue;
+            }
+            let here = (at.0 + n(o, "xPos"), at.1 + n(o, "yPos"));
+            let inside = arr(o, "objects");
+            if !inside.is_empty() {
+                if depth < MAX_DEPTH {
+                    self.objects(cx, inside, here, depth + 1, asked, shown, out);
+                }
+                continue;
+            }
+            // What the timeline never shows is there for reviewing a quiz.
+            if !shown.is_empty() && !shown.contains_key(id) && depth == 0 {
+                continue;
+            }
+            match self.object(cx, o, here) {
+                Some(d) => out.push(d),
+                None => {
+                    let nothing = s(o, "kind") == "vectorshape";
+                    if !nothing {
+                        self.count("objects of a kind that can't be read");
+                    }
+                }
+            }
+        }
+    }
+
+    fn object<'s>(&mut self, cx: &mut Ctx, o: &'s Value, at: (f64, f64)) -> Option<Drawn<'s>> {
+        let (w, h) = (n(o, "width"), n(o, "height"));
+        if !(w >= 1.0 && h >= 1.0 && w < 50_000.0 && h < 50_000.0) {
+            return None;
+        }
+        let id = Id::with_prefix("sl");
+        let vector = &o["data"]["vectorData"];
+        let alt = s(vector, "altText").trim();
+        let base = |id: &Id, kind: &str, x: f64, y: f64| json!({ "id": id, "type": kind, "position": { "x": round(x), "y": round(y) }, "size": { "width": round(w), "height": round(h) } });
+        let mut words = String::new();
+        let mut block = if let Some(src) = arr(o, "imagelib").iter().find_map(|i| self.file(cx, &i["assetId"])) {
+            let mut b = base(&id, "image", at.0, at.1);
+            b["src"] = src.into();
+            // A file's name says nothing to a learner.
+            let named = alt.rsplit_once('.').is_some_and(|(_, e)| e.len() <= 4 && e.chars().all(|c| c.is_ascii_alphanumeric()));
+            b["alt"] = json!({ cx.locale.as_str(): if named { "" } else { alt } });
+            b["fit"] = "fill".into();
+            b
+        } else if let Some((kind, src)) = self.media(cx, o) {
+            let mut b = base(&id, kind, at.0, at.1);
+            b["src"] = src.into();
+            b
+        } else if s(o, "kind") == "vectorshape" {
+            let drawing = self.drawing(&vector["pr"]);
+            let face = drawing.map(|d| face(d, w, h)).unwrap_or(Face::Nothing);
+            let text = arr(o, "textLib").first().and_then(|t| self.words(t, drawing, w, h));
+            let clicks = arr(o, "events").iter().any(|e| matches!(s(e, "kind"), "onrelease" | "onrollover"));
+            words = text.as_ref().map(|t| t.plain.clone()).unwrap_or_default();
+            let body = |b: &mut Value, t: Words| {
+                b["content"] = json!({ cx.locale.as_str(): t.html });
+                b["style"] = t.style;
+            };
+            match (face, text) {
+                (Face::Nothing, None) if !clicks => return None,
+                // Something to click with nothing to see.
+                (Face::Nothing, None) => {
+                    let mut b = base(&id, "shape", at.0, at.1);
+                    b["shape"] = "rectangle".into();
+                    b["fill"] = "transparent".into();
+                    b
+                }
+                (Face::Nothing, Some(t)) => {
+                    let mut b = base(&id, "text", at.0, at.1);
+                    body(&mut b, t);
+                    b
+                }
+                (Face::Box(look), t) => {
+                    let mut b = base(&id, if t.is_some() { "text" } else { "shape" }, at.0, at.1);
+                    match t {
+                        Some(t) => body(&mut b, t),
+                        None => {
+                            b["shape"] = "rectangle".into();
+                            b["fill"] = "transparent".into();
+                        }
+                    }
+                    for (k, v) in look {
+                        b[k] = v;
+                    }
+                    b
+                }
+                (Face::Drawn(markup), t) => {
+                    let mut shape = base(&id, "svg", at.0, at.1);
+                    shape["src"] = "".into();
+                    shape["markup"] = markup.into();
+                    match t {
+                        None => shape,
+                        Some(t) => {
+                            shape["id"] = json!(Id::with_prefix("svg"));
+                            shape["position"] = json!({ "x": 0, "y": 0 });
+                            let mut over = base(&Id::with_prefix("text"), "text", 0.0, 0.0);
+                            over["layerOrder"] = 1.into();
+                            body(&mut over, t);
+                            let mut b = base(&id, "group", at.0, at.1);
+                            b["children"] = json!([shape, over]);
+                            b
+                        }
+                    }
+                }
+            }
+        } else {
+            return None;
+        };
+        block["rotation"] = round(n(o, "rotation").rem_euclid(360.0)).into();
+        block["opacity"] = round((o["alpha"].as_f64().unwrap_or(100.0) / 100.0).clamp(0.0, 1.0)).into();
+        block["layerOrder"] = o["depth"].as_u64().unwrap_or(0).min(9_999).into();
+        let label = [words.as_str(), alt, s(o, "accType")].into_iter().find(|t| !t.is_empty()).unwrap_or("Object");
+        block["name"] = model::clip(&label.replace('\n', " "), 60).into();
+        Some(Drawn { from: o, id, block, words })
+    }
+
+    /// A video or sound the object plays, however deep its data names it.
+    fn media(&self, cx: &mut Ctx, o: &Value) -> Option<(&'static str, String)> {
+        if s(o, "kind") == "vectorshape" {
+            return None;
+        }
+        fn asset(v: &Value, depth: usize, out: &mut Vec<u64>) {
+            match v {
+                Value::Object(m) if depth < MAX_DEPTH => {
+                    out.extend(m.get("assetId").and_then(Value::as_u64));
+                    m.iter().filter(|(k, _)| *k != "events").for_each(|(_, v)| asset(v, depth + 1, out));
+                }
+                Value::Array(a) if depth < MAX_DEPTH => a.iter().for_each(|v| asset(v, depth + 1, out)),
+                _ => {}
+            }
+        }
+        let mut ids = Vec::new();
+        asset(o, 0, &mut ids);
+        ids.into_iter().find_map(|id| {
+            let kind = match build::classify_path(self.assets.get(&id)?) {
+                Kind::Video => "video",
+                Kind::Audio => "audio",
+                _ => return None,
+            };
+            Some((kind, self.file(cx, &json!(id))?))
+        })
+    }
+
+    fn drawing(&self, at: &Value) -> Option<&'a Value> {
+        let lib = self.from.drawings.get(at["l"].as_str()?)?;
+        lib.get(format!("commandset-{}", at["i"].as_u64()?))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Drawings
+// ---------------------------------------------------------------------------
+
+enum Face {
+    Nothing,
+    /// A plain rectangle: the block's own fill and border.
+    Box(Vec<(&'static str, Value)>),
+    /// Anything else, as SVG.
+    Drawn(String),
+}
+
+fn face(drawing: &Value, w: f64, h: f64) -> Face {
+    let mut paths = Vec::new();
+    collect(drawing, "path", 0, &mut paths);
+    paths.retain(|p| painted(p, "fill") || painted(p, "stroke"));
+    match paths.as_slice() {
+        [] => return Face::Nothing,
+        [p] if is_box(s(p, "d"), w, h) => {
+            let mut look = Vec::new();
+            match s(p, "fill") {
+                "" | "none" => {}
+                f if f.starts_with("url(") => match gradient(drawing, f) {
+                    Some(g) => look.push(("background", g)),
+                    None => return drawn(drawing, w, h),
+                },
+                f => match color(f, p["fill-opacity"].as_f64()) {
+                    Some(c) => look.push(("fill", c.into())),
+                    None => return Face::Nothing,
+                },
+            }
+            if painted(p, "stroke") {
+                if let Some(c) = color(s(p, "stroke"), p["stroke-opacity"].as_f64()) {
+                    look.push(("border", json!({ "width": num(&p["stroke-width"]).unwrap_or(1.0).clamp(0.0, 100.0), "color": c, "style": "solid" })));
+                }
+            }
+            return Face::Box(look);
+        }
+        _ => {}
+    }
+    drawn(drawing, w, h)
+}
+
+fn painted(p: &Value, what: &str) -> bool {
+    let c = s(p, what);
+    !c.is_empty() && c != "none" && p.get(format!("{what}-opacity")).and_then(Value::as_f64) != Some(0.0)
+}
+
+fn collect<'v>(node: &'v Value, kind: &str, depth: usize, out: &mut Vec<&'v Value>) {
+    if s(node, "nodeType") == kind {
+        out.push(node);
+    }
+    if depth < MAX_DEPTH {
+        arr(node, "children").iter().for_each(|c| collect(c, kind, depth + 1, out));
+    }
+}
+
+/// Whether a path is a rectangle of about the object's size, with sharp corners.
+fn is_box(d: &str, w: f64, h: f64) -> bool {
+    let numbers: Vec<f64> = d.split(|c: char| c.is_ascii_alphabetic() || c == ',' || c.is_whitespace()).filter_map(|t| t.parse().ok()).collect();
+    if d.contains(|c: char| c.is_ascii_alphabetic() && !matches!(c, 'M' | 'L' | 'z' | 'Z')) || !matches!(numbers.len(), 8 | 10) {
+        return false;
+    }
+    let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
+    numbers.chunks(2).all(|p| (near(p[0], 0.0) || near(p[0], w)) && (near(p[1], 0.0) || near(p[1], h)))
+        && numbers.chunks(2).any(|p| near(p[0], w) && near(p[1], h))
+        && numbers.chunks(2).any(|p| near(p[0], 0.0) && near(p[1], 0.0))
+}
+
+fn gradient(drawing: &Value, url: &str) -> Option<Value> {
+    let id = url.strip_prefix("url(#")?.strip_suffix(')')?;
+    let mut all = Vec::new();
+    collect(drawing, "linearGradient", 0, &mut all);
+    let g = all.into_iter().find(|g| s(g, "id") == id)?;
+    let turn: f64 = arr(g, "gradientTransform").iter().filter(|t| s(t, "type") == "rotate").filter_map(|t| t["args"][0].as_f64()).sum();
+    let stops: Vec<Value> = arr(g, "children")
+        .iter()
+        .filter_map(|st| Some(json!({ "color": color(s(st, "stop-color"), st["stop-opacity"].as_f64())?, "offset": round((s(st, "offset").trim_end_matches('%').parse::<f64>().ok()? / 100.0).clamp(0.0, 1.0)) })))
+        .collect();
+    (stops.len() >= 2).then(|| json!({ "kind": "linear-gradient", "angle": (turn + 90.0).rem_euclid(360.0), "stops": stops }))
+}
+
+fn drawn(drawing: &Value, w: f64, h: f64) -> Face {
+    let mut inside = String::new();
+    markup(drawing, 0, &mut inside);
+    if inside.is_empty() || inside.len() > MAX_DRAWING {
+        return Face::Nothing;
+    }
+    Face::Drawn(format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{w}\" height=\"{h}\" overflow=\"visible\">{inside}</svg>"))
+}
+
+/// Shapes and gradients only: text is read apart, pictures are objects of
+/// their own, and shadows (filters) are left out.
+fn markup(node: &Value, depth: usize, out: &mut String) {
+    let kind = s(node, "nodeType");
+    let tag = match kind {
+        "g" | "defs" | "path" | "linearGradient" | "radialGradient" | "stop" => kind,
+        _ => return,
+    };
+    if depth >= MAX_DEPTH || out.len() > MAX_DRAWING {
+        return;
+    }
+    let from = out.len();
+    let _ = write!(out, "<{tag}");
+    for (k, v) in node.as_object().into_iter().flatten() {
+        let known = matches!(k.as_str(), "id" | "d" | "fill" | "fill-opacity" | "fill-rule" | "stroke" | "stroke-width" | "stroke-opacity" | "stroke-linecap" | "stroke-linejoin" | "stroke-dasharray" | "offset" | "stop-color" | "stop-opacity" | "transform" | "gradientTransform" | "gradientUnits" | "cx" | "cy" | "r" | "fx" | "fy" | "x1" | "y1" | "x2" | "y2");
+        let value = match v {
+            Value::String(t) => t.clone(),
+            Value::Number(x) => x.to_string(),
+            Value::Array(_) => transform(v),
+            _ => continue,
+        };
+        if known && !value.is_empty() {
+            let _ = write!(out, " {k}=\"{}\"", model::escape(&value));
+        }
+    }
+    out.push('>');
+    let empty = out.len();
+    arr(node, "children").iter().for_each(|c| markup(c, depth + 1, out));
+    if out.len() == empty && matches!(tag, "g" | "defs") {
+        out.truncate(from);
+        return;
+    }
+    let _ = write!(out, "</{tag}>");
+}
+
+/// `[{type: rotate, args: [90, 0.5, 0.5]}]` as SVG writes it.
+fn transform(list: &Value) -> String {
+    let one = |t: &Value| {
+        let kind = s(t, "type");
+        let args: Vec<String> = arr(t, "args").iter().filter_map(Value::as_f64).map(|a| a.to_string()).collect();
+        (matches!(kind, "rotate" | "translate" | "scale" | "matrix" | "skewX" | "skewY") && !args.is_empty()).then(|| format!("{kind}({})", args.join(" ")))
+    };
+    list.as_array().into_iter().flatten().filter_map(one).collect::<Vec<_>>().join(" ")
+}
+
+/// `#rrggbb` with how solid it is.
+fn color(c: &str, opacity: Option<f64>) -> Option<String> {
+    let hex = c.strip_prefix('#').or_else(|| c.strip_prefix("0x"))?;
+    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let solid = (opacity.unwrap_or(1.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(if solid == 255 { format!("#{hex}") } else { format!("#{hex}{solid:02x}") })
+}
+
+/// A slide's background: its first colour, and the gradient if it is one.
+fn background(b: &Value) -> Option<(String, Option<Value>)> {
+    let of = |c: &Value| color(s(c, "rgb"), c["alpha"].as_f64().map(|a| a / 100.0));
+    let colors = arr(&b["fill"], "colors");
+    let first = colors.first().and_then(of)?;
+    let stops: Vec<Value> = colors.iter().filter_map(|c| Some(json!({ "color": of(c)?, "offset": round((n(c, "stop") / 255.0).clamp(0.0, 1.0)) }))).collect();
+    let fill = (stops.len() >= 2).then(|| json!({ "kind": "linear-gradient", "angle": (n(&b["fill"], "rotation") + 90.0).rem_euclid(360.0), "stops": stops }));
+    Some((first, fill))
+}
+
+// ---------------------------------------------------------------------------
+// Text
+// ---------------------------------------------------------------------------
+
+struct Words {
+    html: String,
+    plain: String,
+    style: Value,
+}
+
+#[derive(Clone, PartialEq)]
+struct Look {
+    family: String,
+    size: f64,
+    color: String,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+}
+
+/// A paragraph: its runs, whether it is an item of a list, and its alignment.
+#[derive(Default)]
+struct Paragraph {
+    runs: Vec<(String, Look)>,
+    item: bool,
+    align: Option<&'static str>,
+}
+
+impl<'a> Course<'a> {
+    /// An object's words: from its styled text, or from the letters drawn.
+    fn words(&self, t: &Value, drawing: Option<&Value>, w: f64, h: f64) -> Option<Words> {
+        let (paragraphs, tall) = match t["vartext"]["blocks"].as_array() {
+            Some(blocks) => (typed(blocks), None),
+            None => {
+                let v = &t["vectortext"];
+                (drawn_words(self.drawing(&v["pr"])?, n(v, "right")), v["bottom"].as_f64())
+            }
+        };
+        let looks: Vec<&(String, Look)> = paragraphs.iter().flat_map(|p| &p.runs).collect();
+        // The look most of the letters have is the block's.
+        let main = looks.iter().map(|(_, l)| (looks.iter().filter(|(_, o)| o == l).map(|(t, _)| t.len()).sum::<usize>(), l)).max_by_key(|(n, _)| *n)?.1.clone();
+        let plain = paragraphs.iter().map(|p| p.runs.iter().map(|r| r.0.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n").trim().to_owned();
+        if plain.is_empty() {
+            return None;
+        }
+        let mut html = String::new();
+        let mut list = false;
+        for p in &paragraphs {
+            if p.item != list {
+                html.push_str(if p.item { "<ul>" } else { "</ul>" });
+                list = p.item;
+            }
+            let inside: String = p.runs.iter().map(|(t, l)| run(t, l, &main)).collect();
+            let _ = if p.item { write!(html, "<li>{inside}</li>") } else { write!(html, "<p>{inside}</p>") };
+        }
+        if list {
+            html.push_str("</ul>");
+        }
+        // Where the letters are in the object: the drawing puts them there.
+        let mut uses = Vec::new();
+        drawing.iter().for_each(|d| collect(d, "use", 0, &mut uses));
+        let placed = uses.iter().find(|u| s(u, "data-reference-type") == "text");
+        let shift = |i: usize| placed.and_then(|u| arr(u, "transform").iter().find(|t| s(t, "type") == "translate")).and_then(|t| t["args"][i].as_f64()).unwrap_or(0.0);
+        let vertical = match (s(t, "valign"), tall) {
+            ("middle" | "center", _) => "center",
+            ("bottom", _) => "bottom",
+            (_, Some(tall)) if h - tall > 8.0 => match (shift(1), h - tall - shift(1)) {
+                (above, below) if above > 4.0 && (above - below).abs() < 8.0 => "center",
+                (above, below) if above > 4.0 && below < 4.0 => "bottom",
+                _ => "top",
+            },
+            _ => "top",
+        };
+        let align = paragraphs.iter().find_map(|p| p.align).unwrap_or_else(|| {
+            let wide = n(&t["vectortext"], "right");
+            match (shift(0), w - wide - shift(0)) {
+                (left, right) if left > 8.0 && (left - right).abs() < 16.0 => "center",
+                (left, right) if left > 8.0 && right < 4.0 => "right",
+                _ => "left",
+            }
+        });
+        let style = json!({
+            "fontFamily": main.family, "fontSize": round(main.size), "color": main.color,
+            "fontWeight": if main.bold { "700" } else { "400" }, "fontStyle": if main.italic { "italic" } else { "normal" },
+            "textAlign": align, "verticalAlign": vertical, "lineHeight": 1.2,
+            "inset": { "top": 0, "right": 4, "bottom": 0, "left": 10 },
+        });
+        Some(Words { html, plain, style })
+    }
+}
+
+fn run(text: &str, look: &Look, main: &Look) -> String {
+    let mut out = model::escape(text).replace('\n', "<br>");
+    let mut css = String::new();
+    if look.color != main.color {
+        let _ = write!(css, "color:{};", look.color);
+    }
+    if (look.size - main.size).abs() > 0.5 {
+        let _ = write!(css, "font-size:{}px;", round(look.size));
+    }
+    if !css.is_empty() {
+        out = format!("<span style=\"{css}\">{out}</span>");
+    }
+    for (on, tag) in [(look.bold && !main.bold, "strong"), (look.italic && !main.italic, "em"), (look.underline, "u")] {
+        if on {
+            out = format!("<{tag}>{out}</{tag}>");
+        }
+    }
+    out
+}
+
+/// `"Open Sans Charset1_ 5YE9Zr…"` is Open Sans, cut down to the letters used.
+fn family(raw: &str) -> (String, bool, bool) {
+    let first = raw.split(',').next().unwrap_or_default().trim_matches(['"', '\'', ' ']);
+    let name = first.split(" Charse").next().unwrap_or_default().trim();
+    let (bold, italic) = (name.contains("Bold"), name.contains("Italic"));
+    let name = name.trim_end_matches("Italic").trim_end_matches("Bold").trim();
+    let safe = !name.is_empty() && name.len() <= 60 && name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'));
+    (if safe { name.to_owned() } else { "Arial".into() }, bold, italic)
+}
+
+/// Text that is kept as text, with its styles.
+fn typed(blocks: &[Value]) -> Vec<Paragraph> {
+    let one = |b: &Value| {
+        let mut p = Paragraph { item: !matches!(s(&b["style"]["listStyle"], "listType"), "" | "none"), ..Default::default() };
+        p.align = match s(&b["style"], "justification") {
+            "center" => Some("center"),
+            "right" => Some("right"),
+            "left" => Some("left"),
+            _ => None,
+        };
+        for span in arr(b, "spans") {
+            let st = &span["style"];
+            let (family, bold, italic) = family(s(st, "fontFamily"));
+            // Points, on a slide of 96 to the inch.
+            let size = num(&st["fontSize"]).unwrap_or(18.0) * 96.0 / 72.0;
+            let is = |k: &str| st[k] == true;
+            let color = color(s(st, "foregroundColor"), None).unwrap_or_else(|| "#000000".into());
+            p.runs.push((s(span, "text").trim_end_matches(['\n', '\r']).to_owned(), Look { family, size: size.clamp(4.0, 400.0), color, bold: bold || is("fontIsBold"), italic: italic || is("fontIsItalic"), underline: is("fontIsUnderline") }));
+        }
+        p
+    };
+    blocks.iter().map(one).collect()
+}
+
+/// Text that is drawn letter by letter: each piece says its words, its look
+/// and where it stands. Pieces on one height are a line; a line that ends in
+/// a space goes on in the next.
+fn drawn_words(drawing: &Value, wide: f64) -> Vec<Paragraph> {
+    struct Line {
+        y: f64,
+        left: f64,
+        runs: Vec<(String, Look)>,
+    }
+    let mut texts = Vec::new();
+    collect(drawing, "text", 0, &mut texts);
+    let mut lines: Vec<Line> = Vec::new();
+    for t in texts {
+        let (family, bold, italic) = family(s(t, "font-family"));
+        let size = num(&t["font-size"]).unwrap_or(16.0).clamp(4.0, 400.0);
+        let color = color(s(t, "fill"), t["fill-opacity"].as_f64()).unwrap_or_else(|| "#000000".into());
+        let look = Look { family, size, color, bold, italic, underline: false };
+        for span in arr(t, "children") {
+            let words: String = arr(span, "children").iter().filter_map(Value::as_str).collect();
+            let y = num(&span["y"]).unwrap_or(0.0);
+            let left = match &span["x"] {
+                Value::String(x) => x.split_whitespace().next().and_then(|x| x.parse().ok()).unwrap_or(0.0),
+                x => num(x).unwrap_or(0.0),
+            };
+            match lines.last_mut().filter(|l| (l.y - y).abs() < 0.5) {
+                Some(l) => match l.runs.last_mut().filter(|r| r.1 == look) {
+                    Some(r) => r.0.push_str(&words),
+                    None => l.runs.push((words, look.clone())),
+                },
+                None => lines.push(Line { y, left, runs: vec![(words, look.clone())] }),
+            }
+        }
+    }
+    // Lines that begin at different places, but not a list's, are centred.
+    let bullet = |l: &Line| l.runs.first().is_some_and(|r| r.0.starts_with(['•', '▪', '◦', '○', '■']));
+    let centred = lines.len() > 1 && !lines.iter().any(bullet) && lines.iter().any(|l| l.left > 24.0 && l.left < wide) && lines.windows(2).any(|p| (p[0].left - p[1].left).abs() > 8.0);
+    let mut out: Vec<Paragraph> = Vec::new();
+    let mut goes_on = false;
+    for mut l in lines {
+        let item = bullet(&l);
+        if item {
+            if let Some(first) = l.runs.first_mut() {
+                first.0 = first.0.trim_start_matches(['•', '▪', '◦', '○', '■', ' ', '\u{a0}', '\t']).to_owned();
+            }
+            l.runs.retain(|r| !r.0.is_empty());
+        }
+        let ends_open = l.runs.last().is_some_and(|r| r.0.ends_with(' '));
+        match out.last_mut().filter(|_| goes_on && !item) {
+            Some(p) => p.runs.extend(l.runs),
+            None => out.push(Paragraph { runs: l.runs, item, align: centred.then_some("center") }),
+        }
+        goes_on = ends_open;
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Time
+// ---------------------------------------------------------------------------
+
+/// When a layer's timeline shows each object, in milliseconds.
+fn shown_at(layer: &Value) -> HashMap<&str, f64> {
+    let mut out = HashMap::new();
+    for e in arr(&layer["timeline"], "events") {
+        for a in arr(e, "actions").iter().filter(|a| s(a, "kind") == "show") {
+            out.entry(target(a)).or_insert_with(|| n(e, "time"));
+        }
+    }
+    out
+}
+
+fn timeline(layer: &Value, drawn: &[Drawn]) -> Value {
+    let from = &layer["timeline"];
+    let length = n(from, "duration").clamp(0.0, 3_600_000.0);
+    let mut entries = Vec::new();
+    for e in arr(from, "events") {
+        let time = n(e, "time").clamp(0.0, length);
+        for a in arr(e, "actions") {
+            let Some(d) = drawn.iter().find(|d| s(d.from, "id") == target(a)) else { continue };
+            let (animation, lasts) = entrance(d.from, s(a, "animationId"));
+            match s(a, "kind") {
+                "show" if time > 0.0 || lasts > 0.0 => entries.push(json!({ "objectId": d.id, "startTime": time, "duration": lasts, "animation": animation })),
+                "hide" if time < length => entries.push(json!({ "objectId": d.id, "startTime": time, "duration": 0, "animation": "fadeOut" })),
+                _ => {}
+            }
+        }
+    }
+    if entries.is_empty() {
+        return Value::Null;
+    }
+    json!({ "duration": length.max(1000.0), "entries": entries })
+}
+
+/// How an object comes in: it flies from where its animation starts, or fades.
+fn entrance(o: &Value, animation: &str) -> (&'static str, f64) {
+    let Some(a) = arr(o, "animations").iter().find(|a| !animation.is_empty() && s(a, "id") == animation) else { return ("fadeIn", 0.0) };
+    let from = |t: &Value| (num(&t["position"]["path"][0]["anchora"]["dx"]).unwrap_or(0.0), num(&t["position"]["path"][0]["anchora"]["dy"]).unwrap_or(0.0));
+    let (dx, dy) = arr(a, "tweens").iter().map(from).find(|p| *p != (0.0, 0.0)).unwrap_or_default();
+    let name = match (dx, dy) {
+        (0.0, 0.0) => "fadeIn",
+        (x, y) if x.abs() >= y.abs() => if x < 0.0 { "slideRight" } else { "slideLeft" },
+        (_, y) => if y < 0.0 { "slideDown" } else { "slideUp" },
+    };
+    (name, n(a, "duration").clamp(0.0, 20_000.0))
+}
+
+// ---------------------------------------------------------------------------
+// Triggers
+// ---------------------------------------------------------------------------
+
+/// What an action is done to: the last part of `_player.scene.slide`.
+fn target(action: &Value) -> &str {
+    let r = &action["objRef"];
+    r["value"].as_str().unwrap_or_default().rsplit('.').next().unwrap_or_default()
+}
+
+/// Whether a trigger is about one of these layers or objects.
+fn names(trigger: &Value, ids: &HashSet<String>) -> bool {
+    std::iter::once(&trigger["event"]).chain(arr(trigger, "actions")).any(|v| ["layerId", "targetId"].iter().any(|k| ids.contains(s(v, k))))
+}
+
+impl<'a> Course<'a> {
+    /// The triggers of a slide, a layer or an object. `start` is the event
+    /// for what is done as it begins.
+    fn events<'s>(&mut self, of: &'s Value, layer: Option<&Id>, scope: &mut Scope<'s>, out: &mut Vec<Value>, start: &Value) {
+        let id = scope.objects.get(s(of, "id")).cloned();
+        for e in arr(of, "events") {
+            let event = match (s(e, "kind"), &id) {
+                ("onrelease" | "onlinkrelease", Some(id)) => json!({ "type": "click", "targetId": id }),
+                ("onrollover", Some(id)) => json!({ "type": "hover", "targetId": id }),
+                ("onslidestart" | "ontransitionin" | "onbeforeslidein", None) if !start.is_null() => start.clone(),
+                ("onnextslide", None) => json!({ "type": "nextButton" }),
+                ("onprevslide", None) => json!({ "type": "prevButton" }),
+                _ => continue,
+            };
+            self.actions(arr(e, "actions"), of, layer, scope, &event, &[], 0, out);
+        }
+    }
+
+    /// One trigger for the actions, and one more for each side of a condition.
+    #[allow(clippy::too_many_arguments)] // recursion over one trigger's parts
+    fn actions<'s>(&mut self, list: &'s [Value], of: &'s Value, layer: Option<&Id>, scope: &mut Scope<'s>, event: &Value, when: &[Value], depth: usize, out: &mut Vec<Value>) {
+        if depth > MAX_DEPTH || out.len() > MAX_TRIGGERS {
+            return;
+        }
+        let mut done: Vec<Value> = Vec::new();
+        for a in list {
+            deadline::check();
+            self.actions_read += 1;
+            if self.actions_read > MAX_ACTIONS {
+                break;
+            }
+            let to = target(a);
+            let slide = self.slides.get(to).cloned();
+            match s(a, "kind") {
+                "gotoplay" | "goto" => match slide {
+                    Some(id) if s(a, "wndtype") == "lightbox" => done.push(json!({ "type": "openLightbox", "slideId": id })),
+                    Some(id) => done.push(json!({ "type": "goToSlide", "slideId": id })),
+                    None => {}
+                },
+                "history_prev" | "goto_prev" => done.push(json!({ "type": "prevSlide" })),
+                "goto_next" => done.push(json!({ "type": "nextSlide" })),
+                "close_player" => done.push(json!({ "type": "exitCourse" })),
+                "eval_interaction" => done.push(json!({ "type": "submitResults" })),
+                k @ ("show_slidelayer" | "hide_slidelayer") => {
+                    let id = scope.layers.get_key_value(to).map(|(k, id)| (*k, id.clone()));
+                    let kind = if k.starts_with("show") { "showLayer" } else { "hideLayer" };
+                    if let Some((key, id)) = id {
+                        if kind == "showLayer" {
+                            scope.shown.insert(key);
+                        }
+                        done.push(json!({ "type": kind, "layerId": id }));
+                    } else if let (true, Some(id)) = (matches!(to, "_parent" | "_this"), layer) {
+                        done.push(json!({ "type": kind, "layerId": id }));
+                    }
+                }
+                k @ ("show" | "hide") => {
+                    if let Some(id) = scope.objects.get(to).or_else(|| scope.objects.get(s(of, "id")).filter(|_| to == "_this")) {
+                        // An object that begins with the slide is shown already.
+                        if k == "hide" || event["type"] == "click" {
+                            done.push(json!({ "type": "setState", "targetId": id, "state": if k == "show" { "normal" } else { "hidden" } }));
+                        }
+                    }
+                }
+                "open_url" => {
+                    // A course only opens secure addresses; nearly every site has one.
+                    let url = s(a, "url").trim().replacen("http://", "https://", 1);
+                    // `example.com`, as an author may type it.
+                    let bare = !url.contains(':') && url.split('/').next().is_some_and(|host| host.contains('.') && !host.starts_with('.'));
+                    let url = if bare { format!("https://{url}") } else { url };
+                    if !url.starts_with("https://") || !scormcraft_core::schema::is_safe_action_target(true, &url) || url.len() > 2000 {
+                        self.count("links to other than web pages");
+                    } else {
+                        done.push(json!({ "type": "openUrl", "url": url, "target": if s(a, "window") == "_self" { "_self" } else { "_blank" } }));
+                    }
+                }
+                "adjustvar" => {
+                    let Some(name) = own_variable(s(a, "variable")) else { continue };
+                    let operator = match s(a, "operator") {
+                        "set" => "set",
+                        "add" => "add",
+                        "subtract" => "subtract",
+                        "multiply" => "multiply",
+                        "toggle" => "toggle",
+                        _ => continue,
+                    };
+                    // To another variable's value: there is no such action.
+                    if matches!(s(&a["value"], "type"), "var" | "property") {
+                        if self.vars.contains_key(name) {
+                            self.count("triggers that set a variable to another one");
+                        }
+                        continue;
+                    }
+                    if let Some(v) = self.vars.get_mut(name) {
+                        v.used = true;
+                        done.push(json!({ "type": "setVariable", "variableId": v.id, "operator": operator, "value": scalar(v.kind, &a["value"]["value"]) }));
+                    }
+                }
+                "exe_javascript" => self.count("JavaScript"),
+                "exe_actiongroup" => {
+                    let id = s(a, "id").trim_start_matches("_this.");
+                    // Looks (hover, down, visited) and the player's own housekeeping.
+                    if ["ActGrpSet", "ActGrpClear", "ActGrpUnchecked", "SetLayout", "Review"].iter().any(|p| id.starts_with(p)) || id.contains("_setstates") {
+                        continue;
+                    }
+                    let group = of["actionGroups"].get(id).or_else(|| scope.groups.get(id));
+                    if let Some(g) = group {
+                        self.actions(arr(g, "actions"), of, layer, scope, event, when, depth + 1, out);
+                    }
+                }
+                "if_action" => {
+                    let test = &a["condition"]["statement"];
+                    let (yes, no) = (arr(a, "thenActions"), arr(a, "elseActions"));
+                    match self.condition(test) {
+                        Test::Always => self.actions(yes, of, layer, scope, event, when, depth + 1, out),
+                        Test::On(c) => {
+                            let with = |more: Vec<Value>| when.iter().cloned().chain(more).collect::<Vec<_>>();
+                            if let [one] = c.as_slice() {
+                                if let Some(not) = opposite(one) {
+                                    self.actions(no, of, layer, scope, event, &with(vec![not]), depth + 1, out);
+                                }
+                            } else if !no.is_empty() {
+                                self.count("the \"otherwise\" side of triggers with several conditions");
+                            }
+                            self.actions(yes, of, layer, scope, event, &with(c), depth + 1, out);
+                        }
+                        // Only what submits a question is worth having without its test.
+                        Test::Unknown => {
+                            let submits = yes.iter().any(|a| s(a, "kind") == "eval_interaction");
+                            if submits {
+                                done.push(json!({ "type": "submitResults" }));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        done.dedup();
+        done.truncate(50);
+        if !done.is_empty() && when.len() <= 20 {
+            out.push(json!({ "id": Id::with_prefix("trigger"), "event": event, "conditions": when, "actions": done }));
+        }
+    }
+
+    fn condition(&mut self, test: &Value) -> Test {
+        match s(test, "kind") {
+            "compare" => {
+                let Some(name) = own_variable(s(test, "valuea")).filter(|_| s(test, "typea") == "var") else { return Test::Unknown };
+                let operator = match s(test, "operator") {
+                    "eq" => "==",
+                    "noteq" | "neq" | "ne" => "!=",
+                    "gt" => ">",
+                    "lt" => "<",
+                    "gte" => ">=",
+                    "lte" => "<=",
+                    _ => return Test::Unknown,
+                };
+                if matches!(s(test, "typeb"), "var" | "property") {
+                    return Test::Unknown;
+                }
+                let Some(v) = self.vars.get_mut(name) else { return Test::Unknown };
+                v.used = true;
+                Test::On(vec![json!({ "variableId": v.id, "operator": operator, "value": scalar(v.kind, &test["valueb"]) })])
+            }
+            "and" => {
+                let mut all = Vec::new();
+                for t in arr(test, "statements").iter().take(20) {
+                    match self.condition(t) {
+                        Test::On(c) => all.extend(c),
+                        Test::Always => {}
+                        Test::Unknown => return Test::Unknown,
+                    }
+                }
+                if all.is_empty() { Test::Always } else { Test::On(all) }
+            }
+            _ => Test::Unknown,
+        }
+    }
+}
+
+enum Test {
+    Always,
+    On(Vec<Value>),
+    Unknown,
+}
+
+fn opposite(c: &Value) -> Option<Value> {
+    let not = match s(c, "operator") {
+        "==" => "!=",
+        "!=" => "==",
+        ">" => "<=",
+        "<=" => ">",
+        "<" => ">=",
+        ">=" => "<",
+        _ => return None,
+    };
+    let mut c = c.clone();
+    c["operator"] = not.into();
+    Some(c)
+}
+
+/// A variable of the course, by the name the author gave it: `_player.#Name`
+/// or `_player.Name`.
+fn own_variable(path: &str) -> Option<&str> {
+    let name = path.strip_prefix("_player.")?;
+    Some(name.strip_prefix('#').unwrap_or(name))
+}
+
+fn scalar(kind: &str, v: &Value) -> Value {
+    match kind {
+        "number" => json!(num(v).unwrap_or(0.0)),
+        "boolean" => json!(v == true || v.as_str() == Some("true")),
+        _ => match v {
+            Value::String(t) => json!(model::clip(t, 1000)),
+            Value::Null | Value::Object(_) | Value::Array(_) => json!(""),
+            v => json!(v.to_string()),
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Questions
+// ---------------------------------------------------------------------------
+
+struct Asked<'a> {
+    json: Value,
+    /// The objects its answers were.
+    choices: Vec<&'a str>,
+    correct: Option<&'a str>,
+    incorrect: Option<&'a str>,
+}
+
+impl Asked<'_> {
+    fn layer_name(&self, key: &str) -> Option<&'static str> {
+        if Some(key) == self.correct {
+            Some("Correct")
+        } else if Some(key) == self.incorrect {
+            Some("Incorrect")
+        } else {
+            None
+        }
+    }
+}
+
+impl<'a> Course<'a> {
+    fn question<'s>(&mut self, cx: &mut Ctx, slide: &'s Value, listed: &'s Value, scope: &mut Scope<'s>) -> Option<Asked<'s>> {
+        let q = [listed, slide].into_iter().find_map(|v| arr(v, "interactions").first())?;
+        let many = match s(q, "type") {
+            "truefalse" | "multiplechoice" => false,
+            "multipleresponse" => true,
+            _ => {
+                self.count("questions that aren't true or false, one choice or several choices (their slide came over without the question)");
+                return None;
+            }
+        };
+        let ids: Vec<&str> = arr(q, "choices").iter().map(|c| s(c, "id")).collect();
+        let answers = arr(q, "answers");
+        let right = answers.iter().find(|a| s(a, "status") == "correct")?;
+        let mut wanted = HashSet::new();
+        equals(&right["evaluate"], 0, &mut wanted);
+        let mut boxes = HashMap::new();
+        for l in arr(slide, "slideLayers").iter().filter(|l| l["isBaseLayer"] == true) {
+            places(arr(l, "objects"), (0.0, 0.0), 0, &mut boxes);
+        }
+        let objects: Vec<&'s str> = ids.iter().map(|id| id.strip_prefix("choice_").unwrap_or(id)).collect();
+        let choices: Vec<Value> = arr(q, "choices")
+            .iter()
+            .map(|c| json!({ "id": Id::with_prefix("choice"), "text": { cx.locale.as_str(): model::clip(&plain(s(c, "lmstext")), 2000) }, "correct": wanted.contains(s(c, "id")) }))
+            .collect();
+        let spoken = choices.iter().all(|c| c["text"][cx.locale.as_str()].as_str().is_some_and(|t| !t.is_empty()));
+        if !(2..=50).contains(&choices.len()) || wanted.is_empty() || !spoken {
+            self.count("questions whose answers can't be read (their slide came over without the question)");
+            return None;
+        }
+        let feedback = |status: &str| {
+            let a = answers.iter().find(|a| s(a, "status") == status)?;
+            shows(arr(a, "actions"), 0).filter(|l| scope.layers.contains_key(l))
+        };
+        let (correct, incorrect) = (feedback("correct"), feedback("incorrect"));
+        let prompt = plain(s(q, "lmstext"));
+        let prompt = if prompt.is_empty() { plain(s(listed, "title")) } else { prompt };
+        let mut json = json!({
+            "id": Id::with_prefix("question"), "type": "multiple-choice", "allowMultiple": many, "choices": choices,
+            "prompt": { cx.locale.as_str(): if prompt.is_empty() { "Question".into() } else { model::clip(&prompt, 4000) } },
+            "points": q["maxpoints"].as_f64().unwrap_or(10.0).clamp(0.0, 10_000.0),
+        });
+        let mut told = Map::new();
+        for (key, layer) in [("correctLayer", correct), ("incorrectLayer", incorrect)] {
+            if let Some((l, id)) = layer.and_then(|l| Some((l, scope.layers.get(l)?))) {
+                scope.shown.insert(l);
+                told.insert(key.into(), json!(id));
+            }
+        }
+        if !told.is_empty() {
+            json["feedback"] = Value::Object(told);
+        }
+        // Each answer stands where it was drawn, when that is known of all.
+        let placed: Option<Vec<Value>> = objects.iter().map(|o| boxes.get(o).map(|p| p.0.clone())).collect();
+        if let Some(p) = placed {
+            json["placement"] = json!({ "choices": p });
+            let look = objects.iter().find_map(|o| {
+                let from = boxes.get(o)?.1;
+                self.words(arr(from, "textLib").first()?, None, n(from, "width"), n(from, "height"))
+            });
+            if let Some(t) = look {
+                json["placement"]["style"] = t.style;
+            }
+        }
+        Some(Asked { json, choices: objects, correct, incorrect })
+    }
+}
+
+/// Where each object is on the slide, those inside others too.
+fn places<'v>(objects: &'v [Value], at: (f64, f64), depth: usize, out: &mut HashMap<&'v str, (Value, &'v Value)>) {
+    for o in objects {
+        let (x, y) = (at.0 + n(o, "xPos"), at.1 + n(o, "yPos"));
+        if n(o, "width") > 0.0 && n(o, "height") > 0.0 {
+            out.insert(s(o, "id"), (json!({ "position": { "x": round(x), "y": round(y) }, "size": { "width": round(n(o, "width")), "height": round(n(o, "height")) } }), o));
+        }
+        if depth < MAX_DEPTH {
+            places(arr(o, "objects"), (x, y), depth + 1, out);
+        }
+    }
+}
+
+/// The choices an answer is made of.
+fn equals<'v>(test: &'v Value, depth: usize, out: &mut HashSet<&'v str>) {
+    if s(test, "kind") == "equals" {
+        out.insert(s(test, "choiceid").trim_start_matches("choices."));
+    }
+    if depth < MAX_DEPTH && s(test, "kind") != "not" {
+        arr(test, "statements").iter().for_each(|t| equals(t, depth + 1, out));
+    }
+}
+
+/// The layer some actions show.
+fn shows(actions: &[Value], depth: usize) -> Option<&str> {
+    actions.iter().find_map(|a| match s(a, "kind") {
+        "show_slidelayer" => Some(target(a)),
+        "if_action" if depth < MAX_DEPTH => shows(arr(a, "thenActions"), depth + 1),
+        _ => None,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Reading JSON
+// ---------------------------------------------------------------------------
+
+fn s<'v>(v: &'v Value, key: &str) -> &'v str {
+    v.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn arr<'v>(v: &'v Value, key: &str) -> &'v [Value] {
+    v.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+}
+
+fn n(v: &Value, key: &str) -> f64 {
+    v.get(key).and_then(num).unwrap_or(0.0)
+}
+
+/// A number, also one written as text (`"48px"`).
+fn num(v: &Value) -> Option<f64> {
+    let x = match v {
+        Value::Number(x) => x.as_f64()?,
+        Value::String(t) => t.trim_end_matches(|c: char| c.is_ascii_alphabetic()).trim().parse().ok()?,
+        _ => return None,
+    };
+    x.is_finite().then_some(x.clamp(-1e7, 1e7))
+}
+
+fn round(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+
+/// A title without its markup, on one line.
+fn plain(html: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => tag = true,
+            '>' if tag => tag = false,
+            c if !tag => out.push(if c.is_whitespace() { ' ' } else { c }),
+            _ => {}
+        }
+    }
+    out.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use scormcraft_core::schema::{BlockKind, QuestionKind, Slide, TriggerAction, TriggerEvent};
+    use serde_json::{json, Value};
+
+    use super::{build, detect, unescaped};
+    use crate::archive::testing::zip_of;
+    use crate::archive::Package;
+
+    fn js(v: &Value) -> Vec<u8> {
+        let text = v.to_string().replace('\\', "\\\\").replace('\'', "\\'");
+        format!("window.globalProvideData('slide', '{text}');").into_bytes()
+    }
+
+    fn action(kind: &str, to: &str) -> Value {
+        json!({ "kind": kind, "objRef": { "type": "string", "value": to } })
+    }
+
+    /// An object drawn by `drawing`, with `text` drawn letter by letter.
+    fn object(id: &str, kind: &str, (x, y, w, h): (i32, i32, i32, i32), drawing: u32, text: Option<u32>, events: Value) -> Value {
+        json!({
+            "kind": "vectorshape", "accType": kind, "id": id, "xPos": x, "yPos": y, "width": w, "height": h, "rotation": 0, "alpha": 100, "depth": 1,
+            "data": { "vectorData": { "altText": "", "pr": { "l": "Lib", "i": drawing } } },
+            "textLib": text.map(|i| vec![json!({ "kind": "textdata", "type": "vectortext", "vectortext": { "right": 60, "bottom": 20, "pr": { "l": "Lib", "i": i } } })]),
+            "events": events,
+        })
+    }
+
+    fn package() -> Vec<u8> {
+        let click = |actions: Value| json!([{ "kind": "onrelease", "actions": actions }]);
+        let show = |ids: &[&str]| json!({ "duration": 5000, "events": [{ "kind": "ontimelinetick", "time": 0, "actions": ids.iter().map(|i| action("show", i)).collect::<Vec<_>>() }] });
+        let equal = |id: &str| json!({ "statements": [{ "kind": "equals", "choiceid": format!("choices.choice_{id}") }] });
+        let answer = |id: &str, status: &str, layer: &str| json!({ "status": status, "evaluate": equal(id), "actions": [{ "kind": "if_action", "thenActions": [action("show_slidelayer", layer)] }] });
+        let data = json!({
+            "scenes": [
+                { "isMessageScene": true, "slides": [{ "id": "Prompt", "title": "Prompt" }] },
+                { "slides": [
+                    { "id": "one", "title": "<p>First \"one\"</p>", "html5url": "html5/data/js/one.js", "width": 720, "height": 540 },
+                    { "id": "two", "title": "Ask", "html5url": "html5/data/js/two.js", "width": 720, "height": 540, "interactions": [{
+                        "type": "truefalse", "lmstext": "Is it?", "maxpoints": 5,
+                        "choices": [{ "id": "choice_yes", "lmstext": "True" }, { "id": "choice_no", "lmstext": "False" }],
+                        "answers": [answer("no", "correct", "good"), answer("yes", "incorrect", "bad")],
+                    }] },
+                    { "id": "gone", "title": "Lost", "html5url": "html5/data/js/gone.js", "width": 720, "height": 540 },
+                ] },
+            ],
+            "variables": [{ "name": "Seen", "type": "boolean", "value": false }, { "name": "Unused", "type": "number", "value": 1 }],
+            "assetLib": [{ "id": 0, "url": "mobile/pic.png" }],
+            "scoring": { "lmstext": "It's a course", "passPercent": 60 },
+        });
+        let text = |x: &str, y: f64, color: &str, words: &str| json!({ "nodeType": "text", "font-family": "Open SansBold Charset1_ 5YE", "font-size": "24px", "fill": color, "children": [{ "nodeType": "tspan", "x": x, "y": y, "children": [words] }] });
+        let paths = json!({ "Lib": {
+            "commandset-0": { "nodeType": "path", "d": "M0,0L200,0 200,40 0,40z", "fill": "#112233" },
+            "commandset-1": { "nodeType": "path", "d": "M10,0C20,0 200,40 0,40z", "fill": "#445566", "onclick": "alert(1)" },
+            "commandset-2": { "nodeType": "g", "children": [text("10 20", 20.0, "#FFFFFF", "Goes on & "), text("10 20", 44.0, "#FFFFFF", "on"), text("10 20", 68.0, "#FFFFFF", "New line")] },
+            "commandset-3": { "nodeType": "path", "d": "M0,0L9,9", "fill": "none" },
+        } });
+        let one = json!({
+            "title": "One", "background": { "fill": { "colors": [{ "rgb": "0x102030", "alpha": 100, "stop": 0 }] } },
+            "slideLayers": [
+                { "isBaseLayer": true, "timeline": show(&["box", "round", "pic", "bare"]), "objects": [
+                    object("box", "button", (10, 20, 200, 40), 0, Some(2), click(json!([
+                        action("gotoplay", "_player.scene.two"), action("show_slidelayer", "_parent.more"), { "kind": "open_url", "url": "http://example.com/a\n" }, { "kind": "open_url", "url": "javascript:alert(1)" },
+                        { "kind": "if_action", "condition": { "statement": { "kind": "compare", "operator": "eq", "valuea": "_player.#Seen", "typea": "var", "valueb": false, "typeb": "boolean" } },
+                          "thenActions": [{ "kind": "adjustvar", "variable": "_player.Seen", "operator": "set", "value": { "type": "boolean", "value": true } }], "elseActions": [{ "kind": "close_player" }] },
+                    ]))),
+                    object("round", "text", (0, 100, 200, 40), 1, Some(2), Value::Null),
+                    { "kind": "vectorshape", "accType": "image", "id": "pic", "xPos": 5, "yPos": 5, "width": 50, "height": 50, "imagelib": [{ "assetId": 0 }], "data": { "vectorData": { "altText": "photo.png" } } },
+                    object("bare", "text", (0, 0, 10, 10), 3, None, Value::Null),
+                    object("review", "text", (0, 0, 10, 10), 0, None, Value::Null),
+                ] },
+                { "id": "more", "modal": true, "timeline": show(&["close"]), "objects": [object("close", "button", (0, 0, 200, 40), 0, None, click(json!([action("hide_slidelayer", "_parent")])))] },
+                { "id": "never", "objects": [object("lost", "button", (0, 0, 200, 40), 0, None, click(json!([action("hide_slidelayer", "_parent")])))] },
+            ],
+        });
+        let two = json!({ "slideLayers": [
+            { "isBaseLayer": true, "objects": [{ "kind": "scrollarea", "id": "list", "xPos": 100, "yPos": 200, "width": 300, "height": 200, "objects": [
+                object("yes", "radio", (10, 0, 200, 40), 3, Some(2), Value::Null), object("no", "radio", (10, 50, 200, 40), 3, Some(2), Value::Null)] }] },
+            { "id": "good", "objects": [object("g", "text", (0, 0, 200, 40), 0, None, Value::Null)] },
+            { "id": "bad", "objects": [object("b", "text", (0, 0, 200, 40), 0, None, Value::Null)] },
+        ] });
+        zip_of(&[
+            ("out/story_content/user.js", b""),
+            ("out/mobile/pic.png", b"\x89PNG\r\n\x1a\n"),
+            ("out/html5/data/js/data.js", &js(&data)),
+            ("out/html5/data/js/paths.js", &js(&paths)),
+            ("out/html5/data/js/one.js", &js(&one)),
+            ("out/html5/data/js/two.js", &js(&two)),
+        ])
+    }
+
+    #[test]
+    fn a_published_course_is_rebuilt() {
+        let got = crate::import(&package()).unwrap();
+        let c = &got.course;
+        assert_eq!(c.metadata.title.resolve("en", "en"), Some("It's a course"));
+        assert_eq!((c.stage_size.width, c.stage_size.height), (720, 540));
+        assert_eq!(c.variables.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Seen"]);
+        let slides: Vec<_> = c.slides().collect();
+        assert_eq!(slides.iter().map(|s| s.base.name.as_str()).collect::<Vec<_>>(), ["First \"one\"", "Ask", "Lost"]);
+        assert!(got.notes.iter().any(|n| n.contains("missing or can't be read (x1)")), "{:?}", got.notes);
+        assert!(got.notes.iter().any(|n| n.contains("links to other than web pages (x1)")), "{:?}", got.notes);
+
+        let one = &slides[0].base;
+        assert_eq!(one.background.as_ref().unwrap().color.as_ref().unwrap().as_str(), "#102030");
+        let [boxed, round, pic] = one.blocks.as_slice() else { panic!("{:?}", one.blocks) };
+        let BlockKind::Text { content, style } = &boxed.kind else { panic!("{boxed:?}") };
+        assert_eq!(content.resolve("en", "en"), Some("<p>Goes on &amp; on</p><p>New line</p>"));
+        assert_eq!((style.font_family.as_str(), style.color.as_str()), ("Open Sans", "#FFFFFF"));
+        assert_eq!(boxed.base.fill.as_ref().unwrap().as_str(), "#112233");
+        let BlockKind::Group { children } = &round.kind else { panic!("{round:?}") };
+        let BlockKind::Svg { markup, .. } = &children[0].kind else { panic!("{children:?}") };
+        assert!(markup.as_ref().unwrap().contains("fill=\"#445566\"") && !markup.as_ref().unwrap().contains("onclick"));
+        assert!(matches!(&pic.kind, BlockKind::Image { .. }));
+        assert_eq!(got.assets.len(), 1);
+
+        assert_eq!(one.layers.len(), 1, "a layer nothing shows stays behind");
+        let clicks: Vec<_> = one.triggers.iter().filter(|t| matches!(&t.event, TriggerEvent::Click { target_id } if *target_id == boxed.base.id)).collect();
+        assert_eq!(clicks.len(), 3);
+        assert!(clicks.iter().any(|t| t.conditions.len() == 1 && t.actions == [TriggerAction::ExitCourse]));
+        let main = clicks.iter().find(|t| t.conditions.is_empty()).unwrap();
+        assert!(matches!(main.actions.as_slice(), [TriggerAction::GoToSlide { slide_id }, TriggerAction::ShowLayer { layer_id }, TriggerAction::OpenUrl { url, .. }]
+            if *slide_id == slides[1].base.id && *layer_id == one.layers[0].id && url == "https://example.com/a"), "{main:?}");
+        assert!(one.triggers.iter().any(|t| t.actions == [TriggerAction::HideLayer { layer_id: one.layers[0].id.clone() }]));
+    }
+
+    #[test]
+    fn a_question_stands_where_it_was_with_its_feedback() {
+        let got = crate::import(&package()).unwrap();
+        let slide: &Slide = got.course.slides().nth(1).unwrap();
+        let v = serde_json::to_value(slide).unwrap();
+        let q: scormcraft_core::schema::Question = serde_json::from_value(v["question"].clone()).unwrap();
+        let QuestionKind::MultipleChoice { choices, allow_multiple } = &q.kind else { panic!("{q:?}") };
+        assert_eq!((choices[0].correct, choices[1].correct, *allow_multiple, q.base.points), (false, true, false, 5.0));
+        let at = &q.base.placement.as_ref().unwrap().choices;
+        assert_eq!((at[1].position.x, at[1].position.y), (110.0, 250.0));
+        let told = q.base.feedback.as_ref().unwrap();
+        let named = |id: &Option<scormcraft_core::Id>| slide.base.layers.iter().find(|l| Some(&l.id) == id.as_ref()).unwrap().name.clone();
+        assert_eq!((named(&told.correct_layer), named(&told.incorrect_layer)), ("Correct".into(), "Incorrect".into()));
+        assert!(slide.base.blocks.is_empty(), "the answers are the question's now");
+        assert_eq!(got.course.scoring.passing_score, 60.0);
+    }
+
+    #[test]
+    fn strings_are_read_as_a_script_writes_them() {
+        assert_eq!(unescaped(r#"it\'s \\n \x41 \/ \u00e9"#), "it's \\n A / \\u00e9");
+        assert_eq!(unescaped("ends\\"), "ends");
+    }
+
+    #[test]
+    fn data_that_makes_no_sense_is_refused_or_survived() {
+        for bad in ["", "globalProvideData", "globalProvideData('slide', '", "globalProvideData('slide', '{')", "globalProvideData('slide', '[1,2]')", "globalProvideData('é"] {
+            assert!(detect(&Package::read(&zip_of(&[("html5/data/js/data.js", bad.as_bytes())])).unwrap()).is_none(), "{bad}");
+        }
+        // Groups in groups, and actions that run themselves.
+        let mut deep = json!({ "id": "x", "width": 5, "height": 5 });
+        for _ in 0..40 {
+            deep = json!({ "id": "x", "objects": [deep], "width": 5, "height": 5, "xPos": 1e300 });
+        }
+        let round = json!([{ "kind": "exe_actiongroup", "id": "Again" }, { "kind": "exe_actiongroup", "id": "Again" }]);
+        let slide = json!({ "id": "s", "title": "S", "width": 1e12, "actionGroups": { "Again": { "actions": round } }, "events": [{ "kind": "onslidestart", "actions": round }], "slideLayers": [{ "isBaseLayer": true, "objects": [deep] }] });
+        let z = zip_of(&[("html5/data/js/data.js", &js(&json!({ "scenes": [{ "slides": [slide] }] })))]);
+        let pkg = Package::read(&z).unwrap();
+        let built = build(&pkg, &detect(&pkg).unwrap(), None).unwrap();
+        assert_eq!(scormcraft_core::schema::Course::from_value(built.course).unwrap().slides().count(), 1);
+    }
+
+    /// `PUBLISHED=a.zip,b.zip cargo test -p scormcraft-scorm real_packages -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs a package published from Storyline"]
+    fn real_packages() {
+        for path in std::env::var("PUBLISHED").unwrap().split(',') {
+            let pkg = Package::read(&std::fs::read(path).unwrap()).unwrap();
+            let built = build(&pkg, &detect(&pkg).unwrap(), None).unwrap();
+            if let Err(e) = scormcraft_core::schema::Course::from_value(built.course) {
+                panic!("{path}: {e}");
+            }
+            let got = crate::import(&std::fs::read(path).unwrap()).unwrap();
+            println!("== {path}: {} slides, {} files", got.course.slides().count(), got.assets.len());
+            for note in &got.notes {
+                println!("   {note}");
+            }
+            std::fs::write(format!("{path}.course.json"), serde_json::to_vec_pretty(&got.course).unwrap()).unwrap();
+        }
+    }
+}
