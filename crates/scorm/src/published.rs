@@ -403,7 +403,8 @@ impl<'a> Course<'a> {
     #[allow(clippy::too_many_arguments)] // one walk; a struct would only rename them
     fn objects<'s>(&mut self, cx: &mut Ctx, objects: &'s [Value], at: (f64, f64), depth: usize, asked: &HashSet<&str>, shown: &HashMap<&str, f64>, out: &mut Vec<Drawn<'s>>) {
         for o in objects {
-            deadline::check();
+            // Each can have a large drawing.
+            deadline::check_now();
             let id = s(o, "id");
             if asked.contains(id) || out.len() > MAX_OBJECTS {
                 continue;
@@ -651,6 +652,9 @@ fn collect<'v>(node: &'v Value, kind: &str, depth: usize, out: &mut Vec<&'v Valu
 
 /// Whether a path is a rectangle of about the object's size, with sharp corners.
 fn is_box(d: &str, w: f64, h: f64) -> bool {
+    if d.len() > 1_000 {
+        return false;
+    }
     let numbers: Vec<f64> = d.split(|c: char| c.is_ascii_alphabetic() || c == ',' || c.is_whitespace()).filter_map(|t| t.parse().ok()).collect();
     if d.contains(|c: char| c.is_ascii_alphabetic() && !matches!(c, 'M' | 'L' | 'z' | 'Z')) || !matches!(numbers.len(), 8 | 10) {
         return false;
@@ -675,6 +679,12 @@ fn gradient(drawing: &Value, url: &str) -> Option<Value> {
 }
 
 fn drawn(drawing: &Value, w: f64, h: f64) -> Face {
+    let mut paths = Vec::new();
+    collect(drawing, "path", 0, &mut paths);
+    // Before any of it is copied: the same drawing can be asked for again and again.
+    if paths.iter().map(|p| s(p, "d").len()).sum::<usize>() > MAX_DRAWING {
+        return Face::Nothing;
+    }
     let mut inside = String::new();
     markup(drawing, 0, &mut inside);
     if inside.is_empty() || inside.len() > MAX_DRAWING {
@@ -699,13 +709,13 @@ fn markup(node: &Value, depth: usize, out: &mut String) {
     for (k, v) in node.as_object().into_iter().flatten() {
         let known = matches!(k.as_str(), "id" | "d" | "fill" | "fill-opacity" | "fill-rule" | "stroke" | "stroke-width" | "stroke-opacity" | "stroke-linecap" | "stroke-linejoin" | "stroke-dasharray" | "offset" | "stop-color" | "stop-opacity" | "transform" | "gradientTransform" | "gradientUnits" | "cx" | "cy" | "r" | "fx" | "fy" | "x1" | "y1" | "x2" | "y2");
         let value = match v {
-            Value::String(t) => t.clone(),
+            Value::String(t) if t.len() <= MAX_DRAWING => t.clone(),
             Value::Number(x) => x.to_string(),
             Value::Array(_) => transform(v),
             _ => continue,
         };
         if known && !value.is_empty() {
-            let _ = write!(out, " {k}=\"{}\"", model::escape(&value));
+            let _ = write!(out, " {k}=\"{}\"", model::escape(&value).replace('"', "&quot;"));
         }
     }
     out.push('>');
@@ -1103,11 +1113,19 @@ fn timeline(layer: &Value, drawn: &[Drawn]) -> Value {
     let from = &layer["timeline"];
     let length = n(from, "duration").clamp(0.0, 3_600_000.0);
     let mut entries = Vec::new();
+    let mut objects: HashMap<&str, &Drawn> = HashMap::new();
+    for d in drawn {
+        objects.entry(s(d.from, "id")).or_insert(d);
+    }
+    // Each object's animations, read once however often they are played.
+    let mut entrances: HashMap<&str, HashMap<&str, (&'static str, f64)>> = HashMap::new();
     for e in arr(from, "events") {
         let time = n(e, "time").clamp(0.0, length);
         for a in arr(e, "actions") {
-            let Some(d) = drawn.iter().find(|d| s(d.from, "id") == target(a)) else { continue };
-            let (animation, lasts) = entrance(d.from, s(a, "animationId"));
+            deadline::check();
+            let Some((id, d)) = objects.get_key_value(target(a)) else { continue };
+            let known = entrances.entry(id).or_insert_with(|| entrances_of(d.from));
+            let (animation, lasts) = known.get(s(a, "animationId")).copied().unwrap_or(("fadeIn", 0.0));
             match s(a, "kind") {
                 "show" if time > 0.0 || lasts > 0.0 => entries.push(json!({ "objectId": d.id, "startTime": time, "duration": lasts, "animation": animation })),
                 "hide" if time < length => entries.push(json!({ "objectId": d.id, "startTime": time, "duration": 0, "animation": "fadeOut" })),
@@ -1121,9 +1139,17 @@ fn timeline(layer: &Value, drawn: &[Drawn]) -> Value {
     json!({ "duration": length.max(1000.0), "entries": entries })
 }
 
+fn entrances_of(o: &Value) -> HashMap<&str, (&'static str, f64)> {
+    let mut out = HashMap::new();
+    for a in arr(o, "animations").iter().filter(|a| !s(a, "id").is_empty()) {
+        deadline::check();
+        out.entry(s(a, "id")).or_insert_with(|| entrance(a));
+    }
+    out
+}
+
 /// How an object comes in: it flies from where its animation starts, or fades.
-fn entrance(o: &Value, animation: &str) -> (&'static str, f64) {
-    let Some(a) = arr(o, "animations").iter().find(|a| !animation.is_empty() && s(a, "id") == animation) else { return ("fadeIn", 0.0) };
+fn entrance(a: &Value) -> (&'static str, f64) {
     let from = |t: &Value| (num(&t["position"]["path"][0]["anchora"]["dx"]).unwrap_or(0.0), num(&t["position"]["path"][0]["anchora"]["dy"]).unwrap_or(0.0));
     let (dx, dy) = arr(a, "tweens").iter().map(from).find(|p| *p != (0.0, 0.0)).unwrap_or_default();
     let name = match (dx, dy) {
@@ -1722,6 +1748,29 @@ mod tests {
         assert!(notes.contains("the most a course can have (x") && notes.contains("data is missing or can't be read (x9)"), "{notes}");
         let one = got.course.slides().next().unwrap();
         assert!(one.base.blocks.len() >= 100, "{}", one.base.blocks.len());
+    }
+
+    #[test]
+    fn a_long_timeline_of_many_animations_is_quick_and_stops_in_time() {
+        let mut o = object("a", "vectorshape", (0, 0, 50, 50), 1, None, json!([{ "kind": "onrelease" }]));
+        o["animations"] = (0..30_000).map(|i| json!({ "id": format!("n{i}") })).collect();
+        let mut act = action("show", "a");
+        act["animationId"] = json!("none");
+        let events: Vec<Value> = (0..30_000).map(|_| json!({ "time": 0, "actions": [act] })).collect();
+        let layer = json!({ "isBaseLayer": true, "objects": [o], "timeline": { "duration": 1000, "events": events } });
+        let data = js(&json!({ "scenes": [{ "slides": [{ "id": "s", "title": "S", "slideLayers": [layer] }] }] }));
+        let zip = zip_of(&[("story.html", b""), ("html5/data/js/data.js", &data)]);
+        let start = std::time::Instant::now();
+        crate::import(&zip).unwrap();
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn a_drawing_too_long_is_left_out_and_quotes_stay_inside() {
+        let path = |d: &str| json!({ "nodeType": "g", "children": [{ "nodeType": "path", "d": d, "fill": "#ff0000" }] });
+        assert!(matches!(super::drawn(&path(&"L 1 1".repeat(super::MAX_DRAWING / 4)), 5.0, 5.0), super::Face::Nothing));
+        let super::Face::Drawn(m) = super::drawn(&path("M 0 0\" onload=\"x"), 5.0, 5.0) else { panic!("drawn") };
+        assert!(m.contains("M 0 0&quot; onload=&quot;x\""), "{m}");
     }
 
     #[test]
