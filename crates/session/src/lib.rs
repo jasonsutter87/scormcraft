@@ -46,6 +46,8 @@ const MOST_ROUNDS: usize = 200;
 const MOST_PICKS: usize = 50;
 /// People on the leaderboard.
 const MOST_PLACES: usize = 10;
+/// People who were taken out that are remembered.
+const MOST_REMOVED: usize = 1000;
 /// People in a team, as the trainer asks for.
 pub const MOST_IN_TEAM: u8 = 10;
 /// Bytes of one act, and of all a team has done on a slide, where each act
@@ -347,6 +349,8 @@ pub struct Session {
     turn: u32,
     sockets: BTreeMap<u64, Socket>,
     people: BTreeMap<u32, Learner>,
+    /// Who was taken out: whether the server knows them, and their key.
+    removed: std::collections::VecDeque<(bool, String)>,
     next: u32,
     /// Something the trainer hasn't been told, and when they last were.
     news: bool,
@@ -384,6 +388,7 @@ impl Session {
             turn: 0,
             sockets: BTreeMap::new(),
             people: BTreeMap::new(),
+            removed: Default::default(),
             next: 1,
             news: false,
             told: 0,
@@ -722,7 +727,12 @@ impl Session {
             }
             (Say::Remove { person }, _) if trainer => {
                 let mut out = self.let_go(person);
-                let team = self.people.remove(&person).and_then(|l| l.person.team);
+                let gone = self.people.remove(&person);
+                let team = gone.as_ref().and_then(|l| l.person.team);
+                if let Some(l) = gone {
+                    self.removed.truncate(MOST_REMOVED - 1);
+                    self.removed.push_front((l.known, l.key));
+                }
                 self.whole.remove(&person);
                 out.push((To::Trainers, self.class()));
                 out.extend(team.map(|t| (To::Team(t), Tell::Mates { names: self.mates(t) })));
@@ -741,6 +751,9 @@ impl Session {
             Role::Known { key, name: theirs } => (true, Some(key), theirs.unwrap_or_else(|| name.to_owned())),
             _ => (false, key, name.to_owned()),
         };
+        if key.as_ref().is_some_and(|k| self.removed.iter().any(|(was, r)| *was == known && r == k)) {
+            return Err(Closing(close::REMOVED, "taken out by the trainer"));
+        }
         let before = key.as_ref().and_then(|k| self.people.iter().find(|(_, l)| l.known == known && l.key == *k).map(|(id, _)| *id));
         let id = match before {
             Some(id) => id,
@@ -1107,13 +1120,26 @@ mod tests {
         let mut s = Session::new("ABC234", 0);
         s.open(9, Role::Trainer, 0).unwrap();
         let (_, key) = join(&mut s, 1, "Ana", None).unwrap();
-        join(&mut s, 2, "Bo", None).unwrap();
+        let (_, bo) = join(&mut s, 2, "Bo", None).unwrap();
         s.hear(9, Say::Lock { on: true }, 0).unwrap();
         assert_eq!(join(&mut s, 3, "Cy", None).unwrap_err().0, close::LOCKED);
         s.close(1, 0);
         assert!(join(&mut s, 4, "Ana", Some(&key)).is_ok(), "who was here may come back");
         s.hear(9, Say::Remove { person: 2 }, 0).unwrap();
         assert_eq!(s.stays(2, 0).unwrap_err().0, close::REMOVED);
+        s.close(2, 0);
+        s.hear(9, Say::Lock { on: false }, 0).unwrap();
+        assert_eq!(join(&mut s, 5, "Bo", Some(&bo)).unwrap_err().0, close::REMOVED, "who was taken out may not");
+        let known = Role::Known { key: "lms".into(), name: Some("Di".into()) };
+        s.open(6, known.clone(), 0).unwrap();
+        s.hear(6, Say::Join { name: String::new(), key: None }, 0).unwrap();
+        let di = *s.people.iter().find(|(_, l)| l.known).unwrap().0;
+        s.hear(9, Say::Remove { person: di }, 0).unwrap();
+        s.close(6, 0);
+        s.open(7, known, 0).unwrap();
+        assert_eq!(s.hear(7, Say::Join { name: String::new(), key: None }, 0).unwrap_err().0, close::REMOVED);
+        s.close(5, 0);
+        s.close(7, 0);
         assert_eq!(s.stays(4, 0), Ok(()));
         s.hear(9, Say::End, 0).unwrap();
         assert_eq!(s.stays(4, 0).unwrap_err().0, close::OVER);

@@ -74,6 +74,9 @@ fn example(course: &Course, title: &str, folder: &str) -> String {
   const PLACE = {place};
   document.getElementById('open').onclick = () => openCourse({{
     frame: './courses/scormcraft-frame.html',
+    // Only for a course you trust, as here: in your app, give the courses an address
+    // of their own and leave this out.
+    sameOrigin: true,
     course: {course},
     title: {title},{size}
     load: () => JSON.parse(localStorage.getItem(PLACE)),

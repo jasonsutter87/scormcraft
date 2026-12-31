@@ -22,6 +22,11 @@ export type SavedCourse = { format: 1; [key: string]: unknown };
 export interface CourseOptions {
   /** The address of `scormcraft-frame.html`, on the site that has the courses. */
   frame: string;
+  /**
+   * Allow a `frame` on the app's own address. A course there can do all that the app can,
+   * so only for courses you trust as much as your own code. Default false: `openCourse` throws.
+   */
+  sameOrigin?: boolean;
   /** The folder of the unzipped course, or a page in it, counted from the frame's page: `fire-safety/`. */
   course: string;
   /** Default `modal`. */

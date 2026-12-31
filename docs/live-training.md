@@ -39,7 +39,9 @@ gave. What they do still counts in the LMS.
   again, and a button takes them to your slide. **Bring everyone back** does
   that for all.
 - **Learners** lists who is here and which slide each is on. You can take
-  someone out, and stop others from joining.
+  someone out, and stop others from joining. Someone who came from an LMS and was
+  taken out can't come back to this session. Someone who typed the code can, under a
+  new name: stop others from joining as well.
 - **End the session** ends it for everyone. Learners can carry on by themselves.
 
 A learner whose connection drops goes on where they were, and is the same person
@@ -71,7 +73,8 @@ A question that the course draws at random is the same for everyone, except for
 learners whose LMS kept an earlier visit.
 
 Each learner's own browser works out whether their answer is right. Someone who
-knows how can claim to be right, so don't give prizes away on it.
+knows how can claim to be right, see the answers beforehand, or join a second time
+under another name, so don't give prizes away on it.
 
 ## Teams
 

@@ -127,7 +127,7 @@ pub async fn listen(State(s): State<AppState>, authed: Authed, Path(tenant): Pat
         return Err(ApiError::invalid("body", "send 16-bit samples"));
     }
     s.limits.listen.take(authed.user.id.as_str())?;
-    let place = s.limits.listen_place(authed.user.id.as_str())?;
+    let place = s.limits.listen_place(authed.user.id.as_str(), tenant.as_str())?;
     let heard = s.listener.hear(body, how.language, how.last, place).await?;
     let lines = heard.lines.into_iter().map(|l| VoiceoverSentence { text: l.text, start_ms: l.start_ms, end_ms: l.end_ms }).collect();
     Ok(Json(ListenResponse { lines, until_ms: heard.until_ms }))
@@ -142,12 +142,15 @@ mod tests {
         let limits = crate::limit::Limiters::new(&crate::limit::Limits::default());
         let listener = Arc::new(Listener::new(None));
         let held = listener.loaded.clone().lock_owned().await;
-        let place = limits.listen_place("a").unwrap();
+        let place = limits.listen_place("a", "t").unwrap();
         let waiting = listener.hear(Bytes::from_static(&[0, 0]), None, true, place);
         assert!(tokio::time::timeout(Duration::from_millis(20), waiting).await.is_err());
-        let two = (limits.listen_place("a").unwrap(), limits.listen_place("a").unwrap());
-        assert!(matches!(limits.listen_place("a"), Err(ApiError::RateLimited { .. })), "two at a time for one author");
-        assert!(limits.listen_place("b").is_ok(), "others still have theirs");
+        let two = (limits.listen_place("a", "t").unwrap(), limits.listen_place("a", "t").unwrap());
+        assert!(matches!(limits.listen_place("a", "t"), Err(ApiError::RateLimited { .. })), "two at a time for one author");
+        assert!(limits.listen_place("b", "t").is_ok(), "others still have theirs");
+        let many: Vec<_> = ["c", "d", "e"].iter().flat_map(|u| [limits.listen_place(u, "t"), limits.listen_place(u, "t")]).collect();
+        assert!(many.iter().all(Result::is_ok) && limits.listen_place("f", "t").is_err(), "eight at a time for an organisation");
+        assert!(limits.listen_place("f", "other").is_ok(), "another still has its own");
         drop((held, two));
     }
 }

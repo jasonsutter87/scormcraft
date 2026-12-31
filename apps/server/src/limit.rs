@@ -115,6 +115,7 @@ pub struct Limits {
 /// for all. They are done one by one and take seconds each, so without this
 /// they would come in faster than they go.
 const LISTENING_PER_USER: usize = 2;
+const LISTENING_PER_TENANT: usize = 8;
 const LISTENING: usize = 32;
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -266,6 +267,7 @@ pub struct Limiters {
     sending: PerKey,
     exporting: PerKey,
     listening: PerKey,
+    listening_tenant: PerKey,
     listeners: std::sync::Arc<tokio::sync::Semaphore>,
     /// Looks for files in use, one at a time in each organisation.
     looking: Mutex<HashMap<String, Looking>>,
@@ -307,6 +309,7 @@ impl PerKey {
 /// See [`Limiters::listen_place`].
 pub struct ListenPlace {
     _own: OwnedSemaphorePermit,
+    _tenant: OwnedSemaphorePermit,
     _all: OwnedSemaphorePermit,
 }
 
@@ -371,6 +374,7 @@ impl Limiters {
             sending: PerKey::new(l.sending_per_user),
             exporting: PerKey::new(1),
             listening: PerKey::new(LISTENING_PER_USER),
+            listening_tenant: PerKey::new(LISTENING_PER_TENANT),
             listeners: std::sync::Arc::new(tokio::sync::Semaphore::new(LISTENING)),
             looking: Mutex::default(),
             importing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_imports)),
@@ -417,10 +421,11 @@ impl Limiters {
 
     /// A place for `user` in the queue to be listened to, held until that is
     /// done.
-    pub fn listen_place(&self, user: &str) -> ApiResult<ListenPlace> {
+    pub fn listen_place(&self, user: &str, tenant: &str) -> ApiResult<ListenPlace> {
         let full = |_| ApiError::RateLimited { retry_after: 10 };
         let own = self.listening.of(user).try_acquire_owned().map_err(full)?;
-        Ok(ListenPlace { _own: own, _all: self.listeners.clone().try_acquire_owned().map_err(full)? })
+        let theirs = self.listening_tenant.of(tenant).try_acquire_owned().map_err(full)?;
+        Ok(ListenPlace { _own: own, _tenant: theirs, _all: self.listeners.clone().try_acquire_owned().map_err(full)? })
     }
 
     /// `user`'s own turn to export: one package of theirs is made at a time.

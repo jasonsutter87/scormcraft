@@ -86,9 +86,12 @@ included. Don't let anything of real worth hang on it alone.
 
 A package is a set of someone's scripts. On a site of its own it can't read or
 change your app, and it can't take your page elsewhere (it can open a new tab). On the same
-address as your app it can do all that your app can, so do that only with
-packages you trust as much as your own code.
+address as your app it can do all that your app can, so `openCourse` refuses that
+unless you give it `sameOrigin: true`. Do so only with packages you trust as much
+as your own code.
 
+- Cookies set for all of `example.com` also go to `courses.example.com`. For
+  packages from people you don't know, use another domain altogether.
 - Give all the courses' files the header `Content-Security-Policy:
   frame-ancestors https://app.example.com`, so that no other site can show them.
   You can also name your app's address in the `scormcraft-hosts` tag of
