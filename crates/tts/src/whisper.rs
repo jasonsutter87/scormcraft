@@ -12,8 +12,8 @@ use std::sync::Mutex;
 use ort::session::{Session, SessionInputValue};
 use ort::value::Tensor;
 
+use crate::engine::environment;
 use crate::error::TtsError;
-use crate::kokoro::environment;
 use crate::mel;
 
 /// The rate [`Whisper::listen`] takes sound at.

@@ -272,7 +272,7 @@ SCORMCraft server running inside it, in-process (no network port), its data in
 
 ```sh
 PATH=$HOME/.cargo/bin:$PATH cargo run -p scormcraft-studio --no-default-features --features desktop
-apps/studio/macos/bundle.sh [--with-voice] [--dmg] [--install]   # target/mac/SCORMCraft.app
+apps/studio/macos/bundle.sh [--universal] [--with-voice] [--dmg] [--install]   # target/mac/SCORMCraft.app
 ```
 
 There is no sign-in in the Mac app: one person on one computer, so it opens
@@ -287,7 +287,11 @@ sign-in, and the web studio it serves.
 The bundle carries the player its exports ship; `--with-voice` adds the
 speech model, which the app otherwise offers to download (see
 [Voices](#voices));
-`--install` copies it to `/Applications`. It is
+`--install` copies it to `/Applications`; `--universal` makes one app for
+Apple silicon and Intel, as releases are. For Intel it carries Microsoft's own
+ONNX Runtime 1.23.2 in `Contents/Frameworks`, the last one made for it (it needs
+macOS 13.4; the rest of the app needs 12.3). Outside the app, set `ORT_DYLIB_PATH` to
+that library to use the voices on an Intel Mac. The app is
 signed ad hoc, for this Mac. How the two builds share their code is in
 [decision 0006](decisions/0006-mac-app.md). The app is tested end to end
 by `e2e/desktop` (`python3 e2e/desktop/test_app.py`, after a debug build), which
