@@ -204,7 +204,7 @@ const FORMATS: [(&str, &str, &str); 8] = [
     ("cmi5", "cmi5", mark("For an LMS that asks for cmi5. Records the same as xAPI, by stricter rules: the LMS sets the score to pass, and a course is completed and passed once per enrolment.")),
     ("imscc", "Common Cartridge", mark("For bringing the course into Canvas, Moodle, Blackboard and others as pages and quizzes of their own. Animations, triggers, branching and questions built on the slide itself are left out, and every question of a pool is asked. It holds one language: the course's own, unless you pick another.")),
     ("web", mark("Website (HTML)"), mark("Unzip onto any web host to share the course with a link. No LMS, so nothing is tracked.")),
-    ("pptx", mark("PowerPoint (.pptx)"), mark("A deck to go on with in PowerPoint: text, pictures, shapes, sound, video, notes, links and animations. Layers become hidden slides and questions become plain text. Variables and most triggers are left out.")),
+    ("pptx", mark("PowerPoint or Adobe Captivate (.pptx)"), mark("A deck to go on with in PowerPoint: text, pictures, shapes, sound, video, notes, links and animations. Layers become hidden slides and questions become plain text. Variables and most triggers are left out. Adobe Captivate imports it too, with text and shapes you can edit.")),
     ("story", mark("Articulate Storyline (.story, experimental)"), mark("A project to go on with in Storyline: scenes, slides, layers, states, variables and most triggers. Questions become plain text, and videos have to be put in again. Articulate doesn't publish this format, so keep your course here too.")),
 ];
 

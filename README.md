@@ -31,7 +31,8 @@ No subscription, no account, no lock-in.
   on your own computer, with captions timed on its waveform.
 - **Publish anywhere.** SCORM 1.2, SCORM 2004, xAPI, cmi5, Common
   Cartridge, or a plain website. Or go on in another tool: export to
-  PowerPoint, or to Articulate Storyline (experimental).
+  PowerPoint, to Adobe Captivate by way of PowerPoint, or to Articulate
+  Storyline (experimental).
 - **Get feedback.** Share a review copy; reviewers comment in their browser,
   with no account needed.
 - **Make it yours.** Pick a skin for the app itself; the default, Classic, will
