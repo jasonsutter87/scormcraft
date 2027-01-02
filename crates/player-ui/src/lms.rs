@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use js_sys::{Function, Reflect};
-use scormcraft_player::lms::{self, Api, Progress};
+use scormcraft_player::lms::{self, Api, Progress, Standing};
 use scormcraft_core::schema::Course;
 use scormcraft_player::{Learner, PlayerState};
 use web_sys::wasm_bindgen::closure::Closure;
@@ -33,6 +33,9 @@ pub struct Lms {
     finished: Rc<Cell<bool>>,
     /// The LMS didn't save the last report.
     unsaved: Rc<Cell<bool>>,
+    /// What a SCORM LMS had recorded when the session started: reports
+    /// never go below it.
+    before: Rc<Cell<Standing>>,
 }
 
 #[derive(Clone)]
@@ -77,12 +80,14 @@ impl Lms {
             let opener = window.opener().ok().filter(JsValue::is_object)?;
             find_in(opener.unchecked_ref())
         })?;
-        let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
+        let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default(), before: Rc::default() };
         let [init, ..] = lms::api_calls(api);
         if lms.call(init, &[""]).as_deref() != Some("true") {
             web_sys::console::warn_1(&"scormcraft: the LMS refused to start the session".into());
             return None;
         }
+        let [_, _, get, ..] = lms::api_calls(api);
+        lms.before.set(Standing::read(api, |element| lms.call(get, &[element])));
         Some(lms)
     }
 
@@ -90,7 +95,7 @@ impl Lms {
     pub fn from_xapi(start: XapiStart, course: Arc<Course>) -> (Lms, Resume) {
         let state = start.saved_state().and_then(lms::decode_state);
         let link = Link::open(start, course);
-        let lms = Lms { backend: Backend::Xapi(link), started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
+        let lms = Lms { backend: Backend::Xapi(link), started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default(), before: Rc::default() };
         (lms, Resume { state, location: None })
     }
 
@@ -98,7 +103,7 @@ impl Lms {
     /// learner was.
     pub fn from_hosted(start: HostedStart) -> (Lms, Resume) {
         let (link, state) = hosted::Link::open(start);
-        let lms = Lms { backend: Backend::Hosted(link), started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
+        let lms = Lms { backend: Backend::Hosted(link), started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default(), before: Rc::default() };
         (lms, Resume { state: state.as_deref().and_then(lms::decode_state), location: None })
     }
 
@@ -147,7 +152,8 @@ impl Lms {
         match &self.backend {
             Backend::Scorm { api, .. } => {
                 let [_, _, _, set, commit] = lms::api_calls(*api);
-                for (element, value) in lms::cmi_values(*api, progress) {
+                let progress = progress.clone().at_least(self.before.get());
+                for (element, value) in lms::cmi_values(*api, &progress) {
                     if self.call(set, &[element, &value]).as_deref() != Some("true") {
                         web_sys::console::warn_1(&format!("scormcraft: the LMS did not accept {element}").into());
                     }

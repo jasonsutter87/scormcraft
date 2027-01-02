@@ -6,6 +6,12 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Courses resume in Tin Canny (WordPress / LearnDash) and other LMSs that store resume data through PHP.** They started over on the first slide each time, because such an LMS gives the resume data back with one character changed. The player now reads it either way.
+- **A SCORM 1.2 pass counts as finished in LMSs that look only for "completed"**, as Tin Canny does: the course reports "completed" just before "passed" or "failed", so the lesson unlocks. The result is what the LMS keeps.
+- **A finished course is never reported as unfinished again.** When a course had to start over because its resume data was lost, it told the LMS "incomplete" over a completed or passed attempt. The player now reads what the LMS has recorded when it opens and never reports less.
+
 ## [0.3.3] - 2027-01-01
 
 A second handheld skin, and 360° pictures that can be looked around in on the server.

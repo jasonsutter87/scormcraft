@@ -55,6 +55,39 @@ for (const format of ['scorm12', 'scorm2004']) {
       expect(course.wrong).toEqual([]);
     });
 
+    test('an LMS that stores resume data through PHP, as Tin Canny does, still resumes and keeps a pass', async ({ page }) => {
+      const course = lms.add(await exported(await importCourse(short()), format));
+      const it = page.frameLocator('iframe');
+      const where = format === 'scorm12' ? 'cmi.core.lesson_location' : 'cmi.location';
+      await page.goto(`${lms.url}/launch/1`);
+      await next(it);
+      await expect(it.getByText('2 / 3')).toBeVisible();
+      await leave(it);
+      await expect.poll(() => course.ended).toBe(true);
+
+      // PHP's parse_str turns the dot into an underscore; Tin Canny keeps no 2004 location.
+      expect(course.data['cmi.suspend_data']).toMatch(/^p1\./);
+      course.data['cmi.suspend_data'] = course.data['cmi.suspend_data'].replace('p1.', 'p1_');
+      delete course.data[where];
+      await page.goto(`${lms.url}/launch/1`);
+      await expect(it.getByText('2 / 3')).toBeVisible();
+      await next(it);
+      await answer(it, 'False');
+      await leave(it);
+      await expect.poll(() => course.ended).toBe(true);
+      expect(lms.record(course)).toMatchObject({ completed: true, passed: true });
+
+      // Resume data lost altogether: the course starts over, but the pass stays.
+      delete course.data['cmi.suspend_data'];
+      delete course.data[where];
+      await page.goto(`${lms.url}/launch/1`);
+      await expect(it.getByText('1 / 3')).toBeVisible();
+      await leave(it);
+      await expect.poll(() => course.ended).toBe(true);
+      expect(lms.record(course)).toMatchObject({ completed: true, passed: true });
+      expect(course.wrong).toEqual([]);
+    });
+
     test('the course greets the learner by name', async ({ page }) => {
       const course = lms.add(await exported(await importCourse(greeting()), format));
       await page.goto(`${lms.url}/launch/1`);
