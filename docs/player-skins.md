@@ -10,8 +10,8 @@ know is an error.
 
 ## In the studio
 
-File › Player has a **Skin** card. Take the built-in skin, Pocket (a handheld
-console with a green screen), start from a picture (SVG, PNG, JPEG or GIF), or open a `.scormcraftplayerskin` file. **Edit the skin…** shows the artwork with
+File › Player has a **Skin** card. Take a built-in skin, Pocket (a wide handheld
+console) or Brick (an upright grey one), both with a green screen, start from a picture (SVG, PNG, JPEG or GIF), or open a `.scormcraftplayerskin` file. **Edit the skin…** shows the artwork with
 its parts on it: drag them, or select one and use the arrow keys or type its
 place. There you also choose what each hot zone does, its keys and pictures, add
 displays, and give the screen the look of an old display. **Try it** plays the
