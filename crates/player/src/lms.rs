@@ -204,9 +204,9 @@ pub fn cmi_values(api: Api, p: &Progress) -> Vec<(&'static str, String)> {
                 (false, None) => "incomplete",
             };
             // Some LMSs count only "completed" as done (Tin Canny does), so
-            // a result is preceded by it. Both mean the learner finished,
-            // and the result is what stays.
-            if p.passed.is_some() {
+            // a pass is preceded by it; the pass is what stays. A fail is
+            // not: such an LMS would take the "completed" as credit.
+            if p.passed == Some(true) {
                 out.push(("cmi.core.lesson_status", "completed".into()));
             }
             out.push(("cmi.core.lesson_status", status.into()));
@@ -408,8 +408,8 @@ mod tests {
         assert_eq!((get(&v, "cmi.core.score.min"), get(&v, "cmi.core.score.max")), (Some("0"), Some("100")));
 
         let v = cmi_values(Api::Scorm12, &progress(true, Some(false), Some(40.0)));
-        let last = v.iter().rev().find(|(k, _)| *k == "cmi.core.lesson_status").map(|(_, v)| v.as_str());
-        assert_eq!(last, Some("failed"));
+        let statuses: Vec<_> = v.iter().filter(|(k, _)| *k == "cmi.core.lesson_status").map(|(_, v)| v.as_str()).collect();
+        assert_eq!(statuses, ["failed"], "a fail is never also reported as completed");
         assert_eq!(get(&v, "cmi.core.score.raw"), Some("40"));
     }
 
