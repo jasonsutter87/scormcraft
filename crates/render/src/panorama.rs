@@ -98,6 +98,31 @@ pub(crate) async fn paint(canvas: &str, source: &str, look: Look, always: bool) 
     web::paint(canvas, source, look, always).unwrap_or(false)
 }
 
+/// How the picture or video at `url` is asked for. A page in a sandbox, as the
+/// server's shared courses and LTI launches are, has an origin of its own, and
+/// WebGL may only read what such a page asked for with CORS.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn cross_origin(url: &str) -> Option<&'static str> {
+    let window = web_sys::window()?;
+    let page = window.document()?.url().ok()?;
+    asks_with_cors(&window.origin(), &page, url).then_some("anonymous")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn cross_origin(_url: &str) -> Option<&'static str> {
+    None
+}
+
+/// Only in a sandbox, and only for what comes from where the page does: a
+/// server that doesn't answer with CORS would have its picture not shown at
+/// all, where now it is shown flat.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn asks_with_cors(origin: &str, page: &str, url: &str) -> bool {
+    let site = |url: &str| url.splitn(4, '/').take(3).map(str::to_ascii_lowercase).collect::<Vec<_>>();
+    let elsewhere = url.starts_with("//") || (url.contains("://") && site(url) != site(page));
+    origin == "null" && page.starts_with("http") && !elsewhere
+}
+
 #[cfg(target_arch = "wasm32")]
 mod web {
     use std::cell::RefCell;
@@ -288,6 +313,19 @@ mod tests {
                 assert!((back.0 - p.0).abs() < 1e-6 && (back.1 - p.1).abs() < 1e-6, "{p:?} {back:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_page_in_a_sandbox_asks_for_its_own_pictures_with_cors() {
+        let page = "https://courses.example/play/abc/";
+        for own in ["media/hall.jpg", "./media/hall.jpg", "/play/abc/media/hall.jpg", "https://courses.example/play/abc/media/hall.jpg", "HTTPS://Courses.example/hall.jpg"] {
+            assert!(asks_with_cors("null", page, own), "{own}");
+            assert!(!asks_with_cors("https://courses.example", page, own), "an LMS's page, or the studio: {own}");
+        }
+        for other in ["https://cdn.example/hall.jpg", "//cdn.example/hall.jpg", "https://courses.example.evil/hall.jpg", "https://courses.example:8443/hall.jpg"] {
+            assert!(!asks_with_cors("null", page, other), "{other}");
+        }
+        assert!(!asks_with_cors("null", "file:///C:/course/index.html", "media/hall.jpg"), "a course opened from a folder");
     }
 
     #[test]

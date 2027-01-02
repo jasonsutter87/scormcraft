@@ -8,6 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- **360° pictures and video stayed flat in courses opened from a SCORMCraft server**: by link, in an LMS over LTI, or in a live session. The whole picture was shown at once, with its markers in the wrong places. They can now be looked around in there too. SCORM and other packages were not affected.
 - **AI assistants can replace a course zip of any size.** Over 16 MB, as a course with video or narration often is, `course_package`, `course_export` and `review_copy` refused to write over a zip they had made themselves, also when told to (`overwrite`), and said SCORMCraft hadn't made it.
 
 ## [0.3.2] - 2026-12-31
