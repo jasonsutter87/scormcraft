@@ -154,3 +154,21 @@ test('a 360° picture from a server that answers without CORS is still shown, fl
   await expect(flat).not.toHaveAttribute('crossorigin');
   expect(asked).toEqual(['cors', 'no-cors']);
 });
+
+test('a 360° video from a server that answers without CORS still plays, flat', async ({ page, crashes }) => {
+  const asset = await uploadAsset('hall.webm', 'video/webm', await video(page));
+  const name = asset.path.split('/').pop();
+  let refused = 0;
+  await page.route(`**/${name}`, (route) => {
+    if (route.request().headers()['origin'] !== undefined) {
+      refused += 1;
+      return route.abort('accessdenied');
+    }
+    return route.continue();
+  });
+  await page.goto(await shared({ type: 'video', src: asset.path }));
+  const flat = page.locator('.scormcraft-panorama video');
+  await expect(flat).not.toHaveAttribute('crossorigin');
+  await expect.poll(() => flat.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(0);
+  expect(refused).toBe(1);
+});
