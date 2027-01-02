@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Brick, a second built-in player skin.** An original upright grey handheld from the late 80s, with a screen in four greens and faint scanlines: the pad goes back and on, A submits, B goes back, Start opens the menu and Select plays the slide again. It is on File › Player, beside Pocket.
+
 ### Fixed
 
 - **360° pictures and video stayed flat in courses opened from a SCORMCraft server**: by link, in an LMS over LTI, or in a live session. The whole picture was shown at once, with its markers in the wrong places. They can now be looked around in there too. SCORM and other packages were not affected.

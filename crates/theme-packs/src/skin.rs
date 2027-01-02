@@ -126,6 +126,9 @@ mod package {
     const BUILTIN: &[&[(&str, &[u8])]] = &[skin!(
         "pocket", "skin.json", "media/shell.svg", "media/left-lit.svg", "media/left-pressed.svg", "media/right-lit.svg", "media/right-pressed.svg",
         "media/a-lit.svg", "media/a-pressed.svg", "media/b-lit.svg", "media/b-pressed.svg", "media/start-pressed.svg"
+    ), skin!(
+        "brick", "skin.json", "media/shell.svg", "media/left-lit.svg", "media/left-pressed.svg", "media/right-lit.svg", "media/right-pressed.svg",
+        "media/a-lit.svg", "media/a-pressed.svg", "media/b-lit.svg", "media/b-pressed.svg", "media/select-pressed.svg", "media/start-pressed.svg"
     )];
 
     /// The built-in skins, read and checked like anyone's.

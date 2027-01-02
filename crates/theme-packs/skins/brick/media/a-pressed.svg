@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" width="140" height="140"><defs>
+<linearGradient id="shell" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dcdad3"/><stop offset=".6" stop-color="#cbc9c1"/><stop offset="1" stop-color="#b6b4ac"/></linearGradient>
+<linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9a79f"/><stop offset="1" stop-color="#85837c"/></linearGradient>
+<linearGradient id="bezel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5c606c"/><stop offset="1" stop-color="#474a55"/></linearGradient>
+<linearGradient id="pad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3c42"/><stop offset="1" stop-color="#22232a"/></linearGradient>
+<linearGradient id="berry" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b43a6a"/><stop offset="1" stop-color="#85244c"/></linearGradient>
+<linearGradient id="pressed" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6e1c3e"/><stop offset="1" stop-color="#9a2c58"/></linearGradient>
+<radialGradient id="well"><stop offset=".62" stop-color="#a8a69e"/><stop offset="1" stop-color="#a8a69e" stop-opacity="0"/></radialGradient>
+</defs><circle cx="70.0" cy="70.0" r="66" fill="#8f8d86"/><circle cx="70.0" cy="75.0" r="62" fill="url(#pressed)"/></svg>
