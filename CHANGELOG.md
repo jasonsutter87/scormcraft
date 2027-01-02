@@ -6,15 +6,9 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
-### Fixed
+## [0.3.3] - 2027-01-02
 
-- **Courses resume in Tin Canny (WordPress / LearnDash) and other LMSs that store resume data through PHP.** They started over on the first slide each time, because such an LMS gives the resume data back with one character changed. The player now reads it either way.
-- **A SCORM 1.2 pass counts as finished in LMSs that look only for "completed"**, as Tin Canny does: the course reports "completed" just before "passed", so the lesson unlocks. A fail is reported as "failed" only. The result is what the LMS keeps.
-- **A finished course is never reported as unfinished again.** When a course had to start over because its resume data was lost, it told the LMS "incomplete" over a completed or passed attempt. The player now reads what the LMS has recorded when it opens and never reports less.
-
-## [0.3.3] - 2027-01-01
-
-A second handheld skin, and 360° pictures that can be looked around in on the server.
+A second handheld skin, 360° pictures that can be looked around in on the server, and courses that resume and report correctly in Tin Canny (WordPress).
 
 ### Added
 
@@ -22,6 +16,9 @@ A second handheld skin, and 360° pictures that can be looked around in on the s
 
 ### Fixed
 
+- **Courses resume in Tin Canny (WordPress / LearnDash) and other LMSs that store resume data through PHP.** They started over on the first slide each time, because such an LMS gives the resume data back with one character changed. The player now reads it either way.
+- **A SCORM 1.2 pass counts as finished in LMSs that look only for "completed"**, as Tin Canny does: the course reports "completed" just before "passed", so the lesson unlocks. A fail is reported as "failed" only. The result is what the LMS keeps.
+- **A finished course is never reported as unfinished again.** When a course had to start over because its resume data was lost, it told the LMS "incomplete" over a completed or passed attempt. The player now reads what the LMS has recorded when it opens and never reports less.
 - **360° pictures and video stayed flat in courses opened from a SCORMCraft server**: by link, in an LMS over LTI, or in a live session. The whole picture was shown at once, with its markers in the wrong places. They can now be looked around in there too. SCORM and other packages were not affected.
 - **AI assistants can replace a course zip of any size.** Over 16 MB, as a course with video or narration often is, `course_package`, `course_export` and `review_copy` refused to write over a zip they had made themselves, also when told to (`overwrite`), and said SCORMCraft hadn't made it.
 
