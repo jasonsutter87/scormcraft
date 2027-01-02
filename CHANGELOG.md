@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.3] - 2027-01-01
+
+A second handheld skin, and 360° pictures that can be looked around in on the server.
+
 ### Added
 
 - **Brick, a second built-in player skin.** An original upright grey handheld from the late 80s, with a screen in four greens and faint scanlines: the pad goes back and on, A submits, B goes back, Start opens the menu and Select plays the slide again. It is on File › Player, beside Pocket.
