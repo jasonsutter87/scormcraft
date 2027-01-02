@@ -131,3 +131,26 @@ test('a 360° picture from a site that lets no page read it is still shown, flat
   await expect.poll(() => flat.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1000);
   await expect(page.locator('.scormcraft-panorama canvas')).toBeHidden();
 });
+
+// An LMS that plays the course in a sandbox and doesn't answer with CORS: asked with it, the
+// browser refuses the picture. It is asked for again without, and shown flat.
+test('a 360° picture from a server that answers without CORS is still shown, flat', async ({ page, crashes }) => {
+  const asset = await uploadAsset('hall.png', 'image/png', await picture(page));
+  const name = asset.path.split('/').pop();
+  // Playwright adds CORS to what it answers itself, so the refusal is made as the browser makes
+  // it: a request asked with CORS fails, and one without gets the picture.
+  const asked: string[] = [];
+  await page.route(`**/${name}`, (route) => {
+    // A request asked with CORS carries the page's origin.
+    const cors = route.request().headers()['origin'] !== undefined;
+    asked.push(cors ? 'cors' : 'no-cors');
+    return cors ? route.abort('accessdenied') : route.continue();
+  });
+  await page.goto(await shared({ type: 'image', src: asset.path, alt: { en: 'The hall' } }));
+  expect(await page.evaluate(() => self.origin)).toBe('null');
+  const flat = page.getByRole('img', { name: 'The hall' });
+  await expect(flat).toBeVisible();
+  await expect.poll(() => flat.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1000);
+  await expect(flat).not.toHaveAttribute('crossorigin');
+  expect(asked).toEqual(['cors', 'no-cors']);
+});

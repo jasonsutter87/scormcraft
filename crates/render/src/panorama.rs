@@ -113,14 +113,18 @@ pub(crate) fn cross_origin(_url: &str) -> Option<&'static str> {
     None
 }
 
-/// Only in a sandbox, and only for what comes from where the page does: a
-/// server that doesn't answer with CORS would have its picture not shown at
-/// all, where now it is shown flat.
+/// Only in a sandbox, and only for the course's own files: a plain relative
+/// path. A server that doesn't answer with CORS would have its picture not
+/// shown at all, where without CORS it is shown flat. Anything a browser could
+/// read as another site (a scheme, `//`, a backslash, or spaces and control
+/// characters it drops) is asked for as before.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 fn asks_with_cors(origin: &str, page: &str, url: &str) -> bool {
-    let site = |url: &str| url.splitn(4, '/').take(3).map(str::to_ascii_lowercase).collect::<Vec<_>>();
-    let elsewhere = url.starts_with("//") || (url.contains("://") && site(url) != site(page));
-    origin == "null" && page.starts_with("http") && !elsewhere
+    let plain = !url.is_empty()
+        && !url.chars().any(|c| c == '\\' || c.is_whitespace() || c.is_control())
+        && !url.starts_with("//")
+        && !url.split(['/', '?', '#']).next().unwrap_or_default().contains(':');
+    origin == "null" && page.starts_with("http") && plain
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -318,12 +322,17 @@ mod tests {
     #[test]
     fn a_page_in_a_sandbox_asks_for_its_own_pictures_with_cors() {
         let page = "https://courses.example/play/abc/";
-        for own in ["media/hall.jpg", "./media/hall.jpg", "/play/abc/media/hall.jpg", "https://courses.example/play/abc/media/hall.jpg", "HTTPS://Courses.example/hall.jpg"] {
+        for own in ["media/hall.jpg", "./media/hall.jpg", "/play/abc/media/hall.jpg", "../abc/media/hall.jpg", "media/hall.jpg?v=2"] {
             assert!(asks_with_cors("null", page, own), "{own}");
             assert!(!asks_with_cors("https://courses.example", page, own), "an LMS's page, or the studio: {own}");
         }
-        for other in ["https://cdn.example/hall.jpg", "//cdn.example/hall.jpg", "https://courses.example.evil/hall.jpg", "https://courses.example:8443/hall.jpg"] {
-            assert!(!asks_with_cors("null", page, other), "{other}");
+        // Another site, or what a browser may read as one.
+        for other in [
+            "https://cdn.example/hall.jpg", "//cdn.example/hall.jpg", "https://courses.example/play/abc/media/hall.jpg",
+            "https:\\\\cdn.example/x.jpg", "\\\\cdn.example/x.jpg", "/\\cdn.example/x.jpg", "http:cdn.example/x.jpg",
+            "https:/\t/cdn.example/x.jpg", " //cdn.example/x.jpg", "/\t/cdn.example/x.jpg", "data:image/png;base64,AA", "blob:x", "",
+        ] {
+            assert!(!asks_with_cors("null", page, other), "{other:?}");
         }
         assert!(!asks_with_cors("null", "file:///C:/course/index.html", "media/hall.jpg"), "a course opened from a folder");
     }

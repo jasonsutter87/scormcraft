@@ -160,6 +160,9 @@ pub fn PanoramaView(
     let mut drag = use_signal(|| None::<(f64, f64, Look)>);
     let mut dragged = use_signal(|| false);
     let mut height = use_signal(|| 400.0f64);
+    // A server that won't be asked with CORS, such as an LMS with no CORS around a course
+    // in a sandbox: asked again without it, the picture is shown flat.
+    let mut no_cors = use_signal(|| false);
     let video = matches!(source, Source::Video { .. });
 
     use_effect({
@@ -251,20 +254,33 @@ pub fn PanoramaView(
             // A drag that ends on the picture isn't a click on it.
             onclick: move |e| if dragged() { dragged.set(false); e.stop_propagation(); },
             match source {
-                Source::Picture { url } => rsx! {
-                    img { id: "{from}", crossorigin: cross_origin(&url), src: "{url}", alt: "{alt}", draggable: "false", onload: move |_| fresh += 1,
-                        style: "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;" }
-                },
-                Source::Video { url, autoplay, tracks } => rsx! {
-                    video { id: "{from}", crossorigin: cross_origin(&url), src: "{url}", controls: true, autoplay: autoplay && !still, playsinline: true,
+                Source::Picture { url } => {
+                    let asks = cross_origin(&url).filter(|_| !no_cors());
+                    rsx! {
+                        // Keyed, so that asking again makes a new element.
+                        for k in [no_cors()] {
+                            img { key: "{k}", id: "{from}", crossorigin: asks, src: "{url}", alt: "{alt}", draggable: "false", onload: move |_| fresh += 1,
+                                onerror: move |_| if asks.is_some() { no_cors.set(true) },
+                                style: "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;" }
+                        }
+                    }
+                }
+                Source::Video { url, autoplay, tracks } => {
+                    let asks = cross_origin(&url).filter(|_| !no_cors());
+                    rsx! {
+                    for k in [no_cors()] {
+                    video { key: "{k}", id: "{from}", crossorigin: asks, src: "{url}", controls: true, autoplay: autoplay && !still, playsinline: true,
                         "aria-label": "{alt}",
                         onloadeddata: move |_| fresh += 1, onseeked: move |_| fresh += 1, onended: move |_| on_ended.call(()),
+                        onerror: move |_| if asks.is_some() { no_cors.set(true) },
                         style: "position:absolute;inset:0;width:100%;height:100%;background:#000;",
-                        for (lang , track) in tracks {
+                        for (lang , track) in tracks.clone() {
                             track { key: "{lang}", kind: "captions", srclang: "{lang}", src: "{track}" }
                         }
                     }
-                },
+                    }
+                    }
+                }
             }
             canvas {
                 id: "{canvas}",
