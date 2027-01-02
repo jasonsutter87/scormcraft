@@ -1,5 +1,6 @@
-import { test, expect, importCourse, sample } from './helpers';
-import type { Locator, Page } from '@playwright/test';
+import { BASE } from '../playwright.config';
+import { test, expect, fixture, importCourse, patiently, sample, uploadAsset } from './helpers';
+import { request, type Locator, type Page } from '@playwright/test';
 
 /** A 360° picture: green ahead, red behind. */
 async function picture(page: Page) {
@@ -63,4 +64,111 @@ test('a 360° picture is looked around in, by pointer and keys, and its places t
   await place.focus();
   await expect.poll(() => middle(view)).toBe('green');
   await expect(block).toHaveCSS('opacity', '1');
+});
+
+/** A second of that picture as a video. */
+async function video(page: Page) {
+  await page.setContent('<canvas width="640" height="320"></canvas>');
+  return Buffer.from(await page.evaluate(async () => {
+    const canvas = document.querySelector('canvas')!;
+    const to = canvas.getContext('2d')!;
+    const recorder = new MediaRecorder(canvas.captureStream(25), { mimeType: 'video/webm;codecs=vp8' });
+    const parts: Blob[] = [];
+    recorder.ondataavailable = (e) => parts.push(e.data);
+    const done = new Promise((stopped) => (recorder.onstop = stopped));
+    recorder.start();
+    for (let i = 0; i < 25; i++) {
+      to.fillStyle = '#f00';
+      to.fillRect(0, 0, 640, 320);
+      to.fillStyle = '#0f0';
+      to.fillRect(160, 0, 320, 320);
+      await new Promise((next) => setTimeout(next, 40));
+    }
+    recorder.stop();
+    await done;
+    return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+  }));
+}
+
+/** A course of one slide with `block` on it, shared by link. Returns the link. */
+async function shared(block: object) {
+  const c = sample('customer-service');
+  const [slide] = c.scenes[0].slides;
+  slide.blocks = [{ id: 'b0000000-0000-4000-8000-000000000360', position: { x: 0, y: 0 }, size: { width: 1280, height: 720 }, panorama: {}, ...block }];
+  slide.triggers = [];
+  delete slide.timeline;
+  c.scenes = [{ ...c.scenes[0], slides: [slide] }];
+  const id = await importCourse(c);
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-scormcraft-csrf': '1' } });
+  const r = await patiently(() => api.put(`/api/v1/tenants/${f.tenant}/courses/${id}/publication`, { data: {} }));
+  expect(r.status()).toBe(200);
+  const { path } = (await r.json()).publication;
+  await api.dispose();
+  return path as string;
+}
+
+// The page of a shared course is in a sandbox, with an origin of its own.
+for (const kind of ['picture', 'video'] as const) {
+  test(`a 360° ${kind} is looked around in when the course is opened from the server`, async ({ page, crashes }) => {
+    const asset = kind === 'picture' ? await uploadAsset('hall.png', 'image/png', await picture(page)) : await uploadAsset('hall.webm', 'video/webm', await video(page));
+    await page.goto(await shared(kind === 'picture' ? { type: 'image', src: asset.path, alt: { en: 'The hall' } } : { type: 'video', src: asset.path }));
+    expect(await page.evaluate(() => self.origin)).toBe('null');
+    const view = page.locator('.scormcraft-panorama canvas');
+    await expect(view).toBeVisible();
+    await expect.poll(() => middle(view)).toBe('green');
+    for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Look right' }).click();
+    await expect.poll(() => middle(view)).toBe('red');
+  });
+}
+
+test('a 360° picture from a site that lets no page read it is still shown, flat', async ({ page, crashes }) => {
+  const body = await picture(page);
+  await page.route('https://pictures.test/hall.png', (route) => route.fulfill({ contentType: 'image/png', body }));
+  await page.goto(await shared({ type: 'image', src: 'https://pictures.test/hall.png', alt: { en: 'The hall' } }));
+  const flat = page.getByRole('img', { name: 'The hall' });
+  await expect(flat).toBeVisible();
+  await expect.poll(() => flat.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1000);
+  await expect(page.locator('.scormcraft-panorama canvas')).toBeHidden();
+});
+
+// An LMS that plays the course in a sandbox and doesn't answer with CORS: asked with it, the
+// browser refuses the picture. It is asked for again without, and shown flat.
+test('a 360° picture from a server that answers without CORS is still shown, flat', async ({ page, crashes }) => {
+  const asset = await uploadAsset('hall.png', 'image/png', await picture(page));
+  const name = asset.path.split('/').pop();
+  // Playwright adds CORS to what it answers itself, so the refusal is made as the browser makes
+  // it: a request asked with CORS fails, and one without gets the picture.
+  const asked: string[] = [];
+  await page.route(`**/${name}`, (route) => {
+    // A request asked with CORS carries the page's origin.
+    const cors = route.request().headers()['origin'] !== undefined;
+    asked.push(cors ? 'cors' : 'no-cors');
+    return cors ? route.abort('accessdenied') : route.continue();
+  });
+  await page.goto(await shared({ type: 'image', src: asset.path, alt: { en: 'The hall' } }));
+  expect(await page.evaluate(() => self.origin)).toBe('null');
+  const flat = page.getByRole('img', { name: 'The hall' });
+  await expect(flat).toBeVisible();
+  await expect.poll(() => flat.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1000);
+  await expect(flat).not.toHaveAttribute('crossorigin');
+  expect(asked).toEqual(['cors', 'no-cors']);
+});
+
+test('a 360° video from a server that answers without CORS still plays, flat', async ({ page, crashes }) => {
+  const asset = await uploadAsset('hall.webm', 'video/webm', await video(page));
+  const name = asset.path.split('/').pop();
+  let refused = 0;
+  await page.route(`**/${name}`, (route) => {
+    if (route.request().headers()['origin'] !== undefined) {
+      refused += 1;
+      return route.abort('accessdenied');
+    }
+    return route.continue();
+  });
+  await page.goto(await shared({ type: 'video', src: asset.path }));
+  const flat = page.locator('.scormcraft-panorama video');
+  await expect(flat).not.toHaveAttribute('crossorigin');
+  await expect.poll(() => flat.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(0);
+  expect(refused).toBe(1);
 });

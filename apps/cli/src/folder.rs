@@ -136,6 +136,14 @@ pub fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+/// The first `n` bytes of a file, or all of a shorter one.
+fn first_bytes(path: &Path, n: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(n).read_to_end(&mut bytes)).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(bytes)
+}
+
 /// What a tool writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Output {
@@ -192,13 +200,17 @@ pub fn check_output(path: &Path, kind: Output, overwrite: bool) -> Result<(), St
     if !overwrite {
         return Err(format!("{} already exists; pass overwrite: true to replace it", path.display()));
     }
-    let head = read_capped(path, MAX_COURSE_BYTES).unwrap_or_default();
     let same_kind = match kind {
-        Output::Zip => head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06"),
+        // By how it starts: a course with video or narration makes a zip of any size.
+        Output::Zip => {
+            let head = first_bytes(path, 4)?;
+            head == b"PK\x03\x04" || head == b"PK\x05\x06"
+        }
         // Work someone did in the other tool is never written over.
         Output::Project(t) => std::fs::File::open(path).is_ok_and(|f| scormcraft_handoff::is_untouched(f, t)),
         Output::Skin => read_capped(path, crate::authoring::MAX_PACK_FILE).is_ok_and(|b| scormcraft_theme_packs::skin::SkinPackage::from_zip(&b).is_ok()),
-        Output::Course => serde_json::from_slice::<serde_json::Value>(&head).is_ok_and(|v| v.get("scenes").is_some() && v.get("metadata").is_some()),
+        Output::Course => read_capped(path, MAX_COURSE_BYTES)
+            .is_ok_and(|b| serde_json::from_slice::<serde_json::Value>(&b).is_ok_and(|v| v.get("scenes").is_some() && v.get("metadata").is_some())),
     };
     if !same_kind {
         return Err(format!("{} isn't a {} SCORMCraft made, so it won't be replaced", path.display(), match kind { Output::Zip => "zip", Output::Project(t) => t.name(), Output::Course => "course", Output::Skin => "skin" }));
@@ -567,6 +579,22 @@ mod tests {
             std::os::unix::fs::symlink(&zip, &link).unwrap();
             assert!(check_output(&link, Output::Zip, true).is_err(), "never through a link");
         }
+    }
+
+    #[test]
+    fn a_zip_of_any_size_is_replaced_and_a_large_file_that_is_not_one_is_kept() {
+        let d = scratch("large-outputs");
+        let large = |name: &str, start: &[u8]| {
+            let path = d.join(name);
+            std::fs::write(&path, start).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_len(MAX_COURSE_BYTES + 1).unwrap();
+            path
+        };
+        let zip = large("narrated.zip", b"PK\x03\x04rest");
+        check_output(&zip, Output::Zip, true).unwrap();
+        assert!(check_output(&zip, Output::Zip, false).unwrap_err().contains("already exists"));
+        assert!(check_output(&large("disk.zip", b"not a zip"), Output::Zip, true).unwrap_err().contains("won't be replaced"));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

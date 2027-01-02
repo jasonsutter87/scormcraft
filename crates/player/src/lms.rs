@@ -15,7 +15,9 @@
 //!
 //! `p1` is the format's version. A later format gets a new prefix, and
 //! [`decode_state`] refuses what it doesn't know, so a learner starts over
-//! rather than resuming from a misread state.
+//! rather than resuming from a misread state. `p1_` is read as `p1.`: an LMS
+//! that stores the value through PHP's `parse_str` (Tin Canny does) turns
+//! the dot into an underscore.
 
 use std::io::{Read, Write};
 
@@ -47,6 +49,9 @@ impl Api {
 }
 
 const PREFIX: &str = "p1.";
+
+/// [`PREFIX`] as PHP's `parse_str` gives it back.
+const PREFIX_PHP: &str = "p1_";
 
 /// Most a stored state may inflate to. Resume data comes from the LMS, so
 /// it is not trusted to be small.
@@ -115,7 +120,9 @@ fn pack(state: &PlayerState) -> String {
 /// The state [`encode_state`] stored, or `None` for empty, foreign or
 /// damaged data.
 pub fn decode_state(text: &str) -> Option<PlayerState> {
-    let packed = URL_SAFE_NO_PAD.decode(text.trim().strip_prefix(PREFIX)?).ok()?;
+    let text = text.trim();
+    let body = text.strip_prefix(PREFIX).or_else(|| text.strip_prefix(PREFIX_PHP))?;
+    let packed = URL_SAFE_NO_PAD.decode(body).ok()?;
     let mut json = Vec::new();
     DeflateDecoder::new(packed.as_slice()).take(MAX_INFLATED).read_to_end(&mut json).ok()?;
     serde_json::from_slice(&json).ok()
@@ -137,8 +144,53 @@ pub struct Progress<'a> {
     pub session_ms: f64,
 }
 
+impl Progress<'_> {
+    /// This progress, raised to what the LMS had already recorded, so a
+    /// report never takes back a completion or a pass. (A course that
+    /// restarts, because its resume data was lost, would otherwise report
+    /// "incomplete" over a finished attempt.)
+    pub fn at_least(mut self, before: Standing) -> Self {
+        self.completed |= before.completed;
+        self.passed = match (self.passed, before.passed) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (now, before) => now.or(before),
+        };
+        self
+    }
+}
+
+/// The status an LMS had recorded for the learner when the course opened.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Standing {
+    pub completed: bool,
+    pub passed: Option<bool>,
+}
+
+impl Standing {
+    /// From the LMS's status elements, as `read` gives them.
+    pub fn read(api: Api, read: impl Fn(&'static str) -> Option<String>) -> Standing {
+        let value = |element| read(element).map(|v| v.trim().to_ascii_lowercase()).unwrap_or_default();
+        let passed = |v: &str| match v {
+            "passed" => Some(true),
+            "failed" => Some(false),
+            _ => None,
+        };
+        match api {
+            Api::Scorm12 => {
+                let status = value("cmi.core.lesson_status");
+                let passed = passed(&status);
+                Standing { completed: passed.is_some() || status == "completed", passed }
+            }
+            Api::Scorm2004 => Standing {
+                completed: value("cmi.completion_status") == "completed",
+                passed: passed(&value("cmi.success_status")),
+            },
+        }
+    }
+}
+
 /// The CMI elements to set for `progress`, in order. All are write-only or
-/// settable in both data models; the API's own status elements aren't read.
+/// settable in both data models.
 pub fn cmi_values(api: Api, p: &Progress) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     match api {
@@ -151,6 +203,12 @@ pub fn cmi_values(api: Api, p: &Progress) -> Vec<(&'static str, String)> {
                 (true, None) => "completed",
                 (false, None) => "incomplete",
             };
+            // Some LMSs count only "completed" as done (Tin Canny does), so
+            // a pass is preceded by it; the pass is what stays. A fail is
+            // not: such an LMS would take the "completed" as credit.
+            if p.passed == Some(true) {
+                out.push(("cmi.core.lesson_status", "completed".into()));
+            }
             out.push(("cmi.core.lesson_status", status.into()));
             if let Some(score) = p.score {
                 out.push(("cmi.core.score.raw", number(score)));
@@ -298,9 +356,19 @@ mod tests {
 
     #[test]
     fn foreign_or_damaged_data_is_refused() {
-        for bad in ["", "{}", "p2.AAAA", "p1.", "p1.!!!", "p1.AAAA"] {
+        for bad in ["", "{}", "p2.AAAA", "p1.", "p1.!!!", "p1.AAAA", "p1_", "p1-AAAA", "P1.AAAA"] {
             assert_eq!(decode_state(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn state_comes_back_through_php_parse_str() {
+        // Tin Canny stores suspend data with PHP's parse_str, which turns `.` into `_`.
+        let s = state(10);
+        let text = encode_state(&s, Api::Scorm12.suspend_limit());
+        let php = text.replacen('.', "_", 1);
+        assert!(php.starts_with("p1_"));
+        assert_eq!(decode_state(&php), Some(s));
     }
 
     #[test]
@@ -334,12 +402,14 @@ mod tests {
         assert_eq!(get(&v, "cmi.core.exit"), Some(""));
 
         let v = cmi_values(Api::Scorm12, &progress(true, Some(true), Some(86.666)));
-        assert_eq!(get(&v, "cmi.core.lesson_status"), Some("passed"));
+        let statuses: Vec<_> = v.iter().filter(|(k, _)| *k == "cmi.core.lesson_status").map(|(_, v)| v.as_str()).collect();
+        assert_eq!(statuses, ["completed", "passed"], "completed first, for LMSs that only count that");
         assert_eq!(get(&v, "cmi.core.score.raw"), Some("86.67"));
         assert_eq!((get(&v, "cmi.core.score.min"), get(&v, "cmi.core.score.max")), (Some("0"), Some("100")));
 
         let v = cmi_values(Api::Scorm12, &progress(true, Some(false), Some(40.0)));
-        assert_eq!(get(&v, "cmi.core.lesson_status"), Some("failed"));
+        let statuses: Vec<_> = v.iter().filter(|(k, _)| *k == "cmi.core.lesson_status").map(|(_, v)| v.as_str()).collect();
+        assert_eq!(statuses, ["failed"], "a fail is never also reported as completed");
         assert_eq!(get(&v, "cmi.core.score.raw"), Some("40"));
     }
 
@@ -364,6 +434,33 @@ mod tests {
         assert_eq!(get(&v, "cmi.score.scaled"), Some("0"));
         let v = cmi_values(Api::Scorm12, &progress(false, None, Some(-0.0)));
         assert_eq!(get(&v, "cmi.core.score.raw"), Some("0"), "never -0");
+    }
+
+    #[test]
+    fn a_report_never_lowers_what_the_lms_recorded() {
+        let read = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &'static str| pairs.iter().find(|(e, _)| *e == k).map(|(_, v)| (*v).to_owned())
+        };
+        let passed12 = Standing::read(Api::Scorm12, read(&[("cmi.core.lesson_status", "passed")]));
+        assert_eq!(passed12, Standing { completed: true, passed: Some(true) });
+        assert_eq!(Standing::read(Api::Scorm12, read(&[("cmi.core.lesson_status", "not attempted")])), Standing::default());
+        assert_eq!(Standing::read(Api::Scorm12, read(&[])), Standing::default());
+        let done04 = Standing::read(Api::Scorm2004, read(&[("cmi.completion_status", "completed"), ("cmi.success_status", "passed")]));
+        assert_eq!(done04, passed12);
+        let failed04 = Standing::read(Api::Scorm2004, read(&[("cmi.completion_status", "incomplete"), ("cmi.success_status", "failed")]));
+        assert_eq!(failed04, Standing { completed: false, passed: Some(false) });
+
+        // A restarted course says incomplete and unknown: what was recorded stays.
+        let fresh = progress(false, None, None).at_least(passed12);
+        assert_eq!((fresh.completed, fresh.passed), (true, Some(true)));
+        let v = cmi_values(Api::Scorm2004, &fresh);
+        assert_eq!((get(&v, "cmi.completion_status"), get(&v, "cmi.success_status")), (Some("completed"), Some("passed")));
+        // A later fail doesn't take back a pass; a later pass replaces a fail.
+        assert_eq!(progress(true, Some(false), None).at_least(passed12).passed, Some(true));
+        assert_eq!(progress(true, Some(true), None).at_least(failed04).passed, Some(true));
+        assert_eq!(progress(false, None, None).at_least(failed04).passed, Some(false));
+        // Nothing recorded: the progress is reported as it is.
+        assert_eq!(progress(false, None, None).at_least(Standing::default()), progress(false, None, None));
     }
 
     #[test]

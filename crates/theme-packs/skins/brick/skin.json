@@ -1,0 +1,29 @@
+{
+  "scormcraftPlayerSkin": 1,
+  "id": "brick",
+  "version": "1.0.0",
+  "description": "An upright grey handheld from the late 80s, with a green screen. The pad goes back and on, A submits, B goes back, Start opens the menu and Select plays the slide again.",
+  "skin": {
+    "name": "Brick",
+    "art": "media/shell.svg",
+    "width": 1400,
+    "height": 1440,
+    "background": "#e7e5df",
+    "screen": { "x": 68, "y": 110, "width": 1264, "height": 711 },
+    "screenColor": "#1f2d17",
+    "filter": { "shades": ["#1f2d17", "#3f5a24", "#8ba832", "#c7d88a"], "scanlines": 0.08 },
+    "zones": [
+      { "action": "back", "rect": { "x": 118, "y": 1062, "width": 96, "height": 96 }, "images": { "hover": "media/left-lit.svg", "pressed": "media/left-pressed.svg" } },
+      { "action": "next", "rect": { "x": 246, "y": 1062, "width": 96, "height": 96 }, "images": { "hover": "media/right-lit.svg", "pressed": "media/right-pressed.svg" } },
+      { "action": "replay", "rect": { "x": 530, "y": 1256, "width": 140, "height": 80 }, "images": { "pressed": "media/select-pressed.svg" } },
+      { "action": "menu", "rect": { "x": 720, "y": 1256, "width": 140, "height": 80 }, "images": { "pressed": "media/start-pressed.svg" }, "keys": ["F2"] },
+      { "action": "back", "rect": { "x": 970, "y": 1050, "width": 140, "height": 140 }, "shape": "ellipse", "images": { "hover": "media/b-lit.svg", "pressed": "media/b-pressed.svg" } },
+      { "action": "submit", "rect": { "x": 1126, "y": 970, "width": 140, "height": 140 }, "shape": "ellipse", "images": { "hover": "media/a-lit.svg", "pressed": "media/a-pressed.svg" } }
+    ],
+    "displays": [
+      { "shows": "slide", "rect": { "x": 100, "y": 840, "width": 820, "height": 44 }, "color": "#c7d88a", "background": "#363944" },
+      { "shows": "counter", "rect": { "x": 1100, "y": 840, "width": 200, "height": 44 }, "color": "#c7d88a", "background": "#363944", "align": "right" }
+    ],
+    "font": "'Courier New', monospace"
+  }
+}
