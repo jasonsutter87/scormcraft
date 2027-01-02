@@ -59,4 +59,11 @@ if [ "$cargo_bad" = 1 ]; then
   echo "::error::Run cargo with --locked in the lines above."
   fail=1
 fi
+# 3. The Linux AppImage starts WebKit's helpers from the folder the studio starts in (see
+# scripts/appimage-parts.sh). If the studio ever moved to another folder, such as a course's, a file
+# put there could be run. So nothing in the app may change its working folder.
+if grep -rn --include='*.rs' -E 'set_current_dir|chdir\(' apps crates 2>/dev/null; then
+  echo "::error::The app must not change its working folder (the AppImage's WebKit helpers depend on it)."
+  fail=1
+fi
 exit "$fail"
